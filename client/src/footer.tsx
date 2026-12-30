@@ -58,8 +58,8 @@ export function StickyFooter({
       // this spacer) to clear the fixed footer + host tab bar; if it is
       // already visible, stay put so the question stays on screen.
       const rect = el.getBoundingClientRect();
-      const footerAllowance = 150;
-      const desiredTop = window.innerHeight - footerAllowance;
+      const footer = footerRef.current?.getBoundingClientRect().height ?? 150;
+      const desiredTop = window.innerHeight - footer;
       if (rect.top > desiredTop) {
         window.scrollBy({ top: rect.top - desiredTop, behavior: "smooth" });
       }
@@ -82,6 +82,10 @@ export function StickyFooter({
         ref={footerRef}
         className="fixed inset-x-0 bottom-0 z-40"
         style={{
+          // Solid all the way down, including the host/safe-area gap:
+          // text must never show through beneath the button.
+          background:
+            "linear-gradient(to top, var(--bg) calc(100% - 0.75rem), transparent)",
           // Clear the host's bottom tab bar (reported as --bottom-padding)
           // and the device safe area, whichever is taller, plus a gap.
           paddingBottom:
@@ -90,10 +94,6 @@ export function StickyFooter({
       >
         <div
           className="mx-auto w-full max-w-2xl px-4 pt-3"
-          style={{
-            background:
-              "linear-gradient(to top, var(--bg) 82%, transparent)",
-          }}
         >
           {children}
         </div>

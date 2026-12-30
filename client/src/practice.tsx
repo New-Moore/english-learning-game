@@ -254,7 +254,7 @@ function ChatView({
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="rounded-2xl bg-[var(--ink)] p-4 text-[var(--on-ink)]">
+      <div className="rounded-2xl bg-[var(--hero)] p-4 text-white">
         <p className="text-xs font-bold uppercase tracking-widest opacity-70">
           {scenario.emoji} 主題：{scenario.titleZh}
         </p>
@@ -438,17 +438,13 @@ function ChatView({
       {!offline && <div
         className="sticky bottom-0 z-30 -mx-4 mt-3 px-4"
         style={{
+          background:
+            "linear-gradient(to top, var(--bg) calc(100% - 0.5rem), transparent)",
           paddingBottom:
             "calc(max(var(--bottom-padding, 0px), var(--twsa-safe-area-inset-bottom, 0px), 1.25rem) + 0.75rem)",
         }}
       >
-        <div
-          className="pt-2"
-          style={{
-            background:
-              "linear-gradient(to top, var(--bg) 82%, transparent)",
-          }}
-        >
+        <div className="pt-2">
       <form
         className="flex items-end gap-2"
         onSubmit={(e) => {
