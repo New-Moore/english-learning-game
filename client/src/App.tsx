@@ -11,7 +11,7 @@ import {
   SENTENCE_SETS,
   STAGES,
   STAGE_KIND_LABEL,
-  WORD_GLOSS,
+  wordMeaning,
   type Stage,
 } from "./data";
 import {
@@ -41,7 +41,6 @@ import {
   stageBestStars,
   recordMistake,
   routeStages,
-  teachWords,
   playSound, useGame
 } from "./game";
 import { ChatStage } from "./practice";
@@ -55,6 +54,7 @@ import {
   readSnapshot,
   useWriteSnapshot,
 } from "./persist";
+import { readableError } from "./errors";
 
 type HomeView = "home" | "mistakes" | "wordbook" | "wordgame";
 
@@ -77,7 +77,7 @@ export function App() {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <Hud game={game.data} />
       <RewardToast />
-      <main className="mx-auto w-full max-w-2xl pb-24">
+      <main className="mx-auto w-full max-w-2xl overflow-x-clip pb-24">
         <AdventureView
           home={home.data}
           loading={home.isPending}
@@ -120,7 +120,9 @@ function AdventureView({
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["home"] }),
     onError: () => {},
   });
-  const autoGenRef = useRef(false);
+  // Date the lesson was last auto-requested for, so a page left open past
+  // midnight still gets the new day's lesson.
+  const autoGenRef = useRef("");
 
   // Success banner (e.g. after a full reset): show for 3 seconds, then
   // clear itself so it doesn't keep taking up screen space.
@@ -131,8 +133,8 @@ function AdventureView({
   }, [resetNotice]);
 
   useEffect(() => {
-    if (home && !home.lesson && !autoGenRef.current) {
-      autoGenRef.current = true;
+    if (home && !home.lesson && autoGenRef.current !== home.today) {
+      autoGenRef.current = home.today;
       generate.mutate();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -228,34 +230,32 @@ function AdventureView({
     backfilledRef.current = signature;
     const words = new Map<string, { word: string; meaningZh: string; exampleEn: string }>();
     for (const st of clearedStages) {
-      const level =
-        st.wordLevel ?? ALL_LEVELS.find((l) => l.id === st.levelId);
-      if (level) {
-        for (const w of teachWords(level)) {
-          words.set(w.en.toLowerCase(), {
-            word: w.en,
-            meaningZh: w.zh,
-            exampleEn: w.example,
-          });
-        }
-      }
+      // Word stages teach a random subset and record it card by card, so
+      // only sentence stages (which always teach every key word) can be
+      // backfilled without counting words the player never saw.
       const items =
         st.sentenceItems ??
         (st.sentenceSetId ? SENTENCE_SETS[st.sentenceSetId] : undefined) ??
         [];
       for (const item of items) {
-        if (item.blankWord && WORD_GLOSS[item.blankWord.toLowerCase()]) {
+        const meaningZh = item.blankWord
+          ? wordMeaning(item.blankWord, item.en)
+          : undefined;
+        if (item.blankWord && meaningZh && !words.has(item.blankWord.toLowerCase())) {
           words.set(item.blankWord.toLowerCase(), {
             word: item.blankWord,
-            meaningZh: WORD_GLOSS[item.blankWord.toLowerCase()] ?? "",
+            meaningZh,
             exampleEn: item.en,
           });
         }
       }
     }
     if (words.size === 0) return;
-    api
-      .recordLearnedWords({ words: [...words.values()] })
+    // The action accepts at most 120 words per call; long routes have more.
+    const all = [...words.values()];
+    const chunks: (typeof all)[] = [];
+    for (let i = 0; i < all.length; i += 100) chunks.push(all.slice(i, i + 100));
+    Promise.all(chunks.map((chunk) => api.recordLearnedWords({ words: chunk })))
       .then(() => queryClient.invalidateQueries({ queryKey: ["wordbook"] }))
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -291,7 +291,16 @@ function AdventureView({
 
   // First entry (or retake): find the player's level before planning the route.
   if (game.data && (game.data.placementTier == null || retakePlacement)) {
-    return <PlacementTest onDone={() => setRetakePlacement(false)} />;
+    return (
+      <PlacementTest
+        onDone={() => setRetakePlacement(false)}
+        onCancel={
+          game.data.placementTier != null
+            ? () => setRetakePlacement(false)
+            : undefined
+        }
+      />
+    );
   }
 
   // A completed daily lesson only reopens onto its result screen briefly
@@ -559,6 +568,11 @@ function AdventureView({
                   <div className="mt-3 text-center">
                     <p className="text-xs opacity-85">
                       今日副本產生失敗，路線關卡不受影響。
+                      {readableError(generate.error) && (
+                        <span className="mt-1 block">
+                          原因：{readableError(generate.error)}
+                        </span>
+                      )}
                     </p>
                     <button
                       type="button"

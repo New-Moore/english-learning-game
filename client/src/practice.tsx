@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Lightbulb, Mic, Send } from "lucide-react";
 import { api } from "./api";
 import { SCENARIOS, type Scenario } from "./data";
+import { readableError } from "./errors";
 import {
+  BuildSentence,
   NextButtons,
   ResultPanel,
   buzz,
@@ -104,6 +106,11 @@ function ChatView({
   const [pending, setPending] = useState<PendingTurn | null>(initial.pending);
   const [showZh, setShowZh] = useState<Record<number, boolean>>({ 0: true });
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [failReason, setFailReason] = useState<string | null>(null);
+  // The partner's reply needs AI. When that is down the stage must still be
+  // passable, or the whole route is stuck here: build the sample sentence.
+  const [offline, setOffline] = useState(false);
+  const offlineRef = useRef<HTMLDivElement>(null);
   const learnerTurns = messages.filter((m) => m.role === "learner").length;
   // Only the latest send attempt may append a reply; a late response from
   // a timed-out attempt is ignored (the resend's reply is the one shown).
@@ -160,8 +167,9 @@ function ChatView({
       }
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 80);
     },
-    onError: (_error, args) => {
+    onError: (error, args) => {
       if (args.token !== sendTokenRef.current) return;
+      setFailReason(readableError(error));
       setPending((prev) =>
         prev && prev.turnKey === args.turnKey
           ? { ...prev, status: "failed" }
@@ -223,6 +231,26 @@ function ChatView({
     ? lastPartner.suggestionZh
     : starter?.zh;
   const waiting = pending?.status === "waiting";
+  const offlineWords = useMemo(() => {
+    const words = (starter?.en ?? "").split(/\s+/).filter(Boolean);
+    return [...words].sort((a, b) => a.localeCompare(b));
+  }, [starter?.en]);
+
+  function finishOffline() {
+    if (!starter) return;
+    // Any late AI reply to the failed message must not land afterwards.
+    sendTokenRef.current++;
+    setPending(null);
+    onAutoFinish({
+      score: QUALITY_SCORE.good,
+      total: CHAT_TOTAL,
+      learnerText: starter.en,
+      correctionEn: starter.en,
+      correctionZh: starter.zh,
+      replyEn: "",
+      replyZh: "",
+    });
+  }
 
   return (
     <div className="flex min-h-full flex-col">
@@ -298,7 +326,7 @@ function ChatView({
             對方正在回覆…（等一下就好，不用重打）
           </p>
         )}
-        {pending && pending.status !== "waiting" && (
+        {pending && pending.status !== "waiting" && !offline && (
           <div
             className="anim-pop rounded-2xl bg-[#fff3cd] p-3 text-[#6b4e00]"
             role="alert"
@@ -306,7 +334,7 @@ function ChatView({
             <p className="text-sm font-bold">
               {pending.status === "timeout"
                 ? "回覆等太久了，可能是網路慢。你的句子還在，點下面再送一次就好，不用重打。"
-                : "回覆失敗，可能是網路問題。你的句子還在，點下面再送一次就好，不用重打。"}
+                : `對方沒有回覆。${failReason ?? "可能是網路或 AI 服務暫時有問題。"}你的句子還在，可以再送一次，或改用拼句過關。`}
             </p>
             <button
               type="button"
@@ -315,12 +343,47 @@ function ChatView({
             >
               🔁 再送一次
             </button>
+            {starter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOffline(true);
+                  setTimeout(
+                    () =>
+                      offlineRef.current?.scrollIntoView({
+                        block: "center",
+                        behavior: "smooth",
+                      }),
+                    80,
+                  );
+                }}
+                className="btn-game ml-2 mt-2 rounded-full bg-white px-4 py-2.5 text-sm font-black text-[#7a5800]"
+              >
+                🧩 改用拼句過關
+              </button>
+            )}
           </div>
         )}
         <div ref={bottomRef} />
       </div>
 
-      {suggestionEn && !pending && (
+      {offline && starter && (
+        <div className="mt-3" ref={offlineRef}>
+          <p className="text-lg font-black">🧩 拼出這句回覆：{starter.zh}</p>
+          <BuildSentence
+            words={offlineWords}
+            answer={starter.en}
+            disabled={false}
+            onCorrect={finishOffline}
+            onWrong={() => {
+              playSound("wrong");
+              buzz(40);
+            }}
+          />
+        </div>
+      )}
+
+      {suggestionEn && !pending && !offline && (
         <div className="mt-3 flex items-start gap-2 rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-3">
           <button
             type="button"
@@ -372,7 +435,7 @@ function ChatView({
         </p>
       )}
 
-      <div
+      {!offline && <div
         className="sticky bottom-0 z-30 -mx-4 mt-3 px-4"
         style={{
           paddingBottom:
@@ -444,7 +507,7 @@ function ChatView({
         </button>
       </form>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -652,7 +715,7 @@ export function ChatStage({ stage, onExit, nextLabel, onNext, nextLockedByStars 
                 </p>
               )}
             </div>
-            <div className="rounded-2xl bg-[var(--surface)] p-3 shadow-sm">
+            {finishInfo.replyEn && <div className="rounded-2xl bg-[var(--surface)] p-3 shadow-sm">
               <p className="text-xs font-bold text-[var(--dim)]">對方回你</p>
               <div className="flex items-start gap-2">
                 <p className="font-en flex-1 font-semibold">
@@ -663,7 +726,7 @@ export function ChatStage({ stage, onExit, nextLabel, onNext, nextLockedByStars 
               <p className="mt-0.5 text-sm text-[var(--dim)]">
                 {finishInfo.replyZh}
               </p>
-            </div>
+            </div>}
           </div>
         )}
         <NextButtons

@@ -77,12 +77,16 @@ export function MistakesPage({ onExit }: { onExit: () => void }) {
   if (practicing) {
     return (
       <MistakePractice
-        key={`${practicing.id}-${practicing.wrongCount}`}
+        key={practicing.id}
         item={practicing}
         allItems={items}
         onDone={(mastered) => {
           setPracticingId(null);
-          setNotice(mastered ? "答對了！已標記為已掌握 🎉" : "");
+          setNotice(
+            mastered
+              ? "答對了！已標記為已掌握 🎉"
+              : "這題先留在待複習，等一下再練一次就好。",
+          );
           invalidate();
         }}
         onExit={() => setPracticingId(null)}
@@ -268,6 +272,8 @@ function MistakePractice({
     setPicked(option);
     playSound("correct");
     buzz(25);
+    // Finding it after a wrong pick isn't mastery yet: keep it pending.
+    if (wrongPicks.length > 0) return;
     api
       .resolveMistake({ id: item.id, mastered: true })
       .then(() => queryClient.invalidateQueries({ queryKey: ["mistakes"] }))
@@ -376,7 +382,11 @@ function MistakePractice({
             className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
             role="status"
           >
-            <MascotSay mood="cheer" size={46} text="答對了！這題你掌握了 🎉" />
+            <MascotSay mood="cheer" size={46} text={
+                wrongPicks.length === 0
+                  ? "答對了！這題你掌握了 🎉"
+                  : "對了！先留在錯題集，下次一次答對就算掌握。"
+              } />
             {item.detailZh && (
               <p className="mt-2 text-sm leading-relaxed">✅ {item.detailZh}</p>
             )}
@@ -384,7 +394,7 @@ function MistakePractice({
           <StickyFooter scrollIntoView>
             <button
               type="button"
-              onClick={() => onDone(true)}
+              onClick={() => onDone(wrongPicks.length === 0)}
               className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
             >
               回錯題集 →
