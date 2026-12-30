@@ -10,6 +10,8 @@ import {
   playSound,
   recordMistake,
   showReward,
+  AUTO_NEXT_SHORT_MS,
+  AutoNextFooter,
   useAutoAdvance,
 } from "./game";
 import { SpeakButtons, useQuietMode } from "./speech";
@@ -283,8 +285,10 @@ function MistakePractice({
 
   // First-try correct: brief feedback, then straight back to the list.
   // A wrong pick first keeps the button so the explanation can be read.
-  useAutoAdvance(picked != null && wrongPicks.length === 0, () =>
-    onDone(true),
+  useAutoAdvance(
+    picked != null && wrongPicks.length === 0,
+    () => onDone(true),
+    item.detailZh ? undefined : AUTO_NEXT_SHORT_MS,
   );
 
   return (
@@ -398,7 +402,7 @@ function MistakePractice({
               <p className="mt-2 text-sm leading-relaxed">✅ {item.detailZh}</p>
             )}
           </div>
-          {wrongPicks.length > 0 && (
+          {wrongPicks.length > 0 ? (
             <StickyFooter scrollIntoView>
               <button
                 type="button"
@@ -408,6 +412,8 @@ function MistakePractice({
                 回錯題集 →
               </button>
             </StickyFooter>
+          ) : (
+            <AutoNextFooter onNext={() => onDone(true)} />
           )}
         </>
       )}
@@ -843,7 +849,11 @@ function MeaningGame({
   // First-try correct: brief feedback (example sentence), then straight
   // to the next question — or the result screen on the last one. A wrong
   // pick first keeps the continue button.
-  useAutoAdvance(picked != null && wrongPicks.length === 0 && !done, next);
+  useAutoAdvance(
+    picked != null && wrongPicks.length === 0 && !done,
+    next,
+    questions[index]?.word.exampleEn ? undefined : AUTO_NEXT_SHORT_MS,
+  );
 
   if (done) {
     return (
@@ -935,7 +945,7 @@ function MeaningGame({
               </>
             )}
           </div>
-          {wrongPicks.length > 0 && (
+          {wrongPicks.length > 0 ? (
             <StickyFooter scrollIntoView>
               <button
                 type="button"
@@ -945,6 +955,8 @@ function MeaningGame({
                 {index + 1 >= questions.length ? "看結果 🎁" : "繼續 →"}
               </button>
             </StickyFooter>
+          ) : (
+            <AutoNextFooter onNext={next} />
           )}
         </>
       )}

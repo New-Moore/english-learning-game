@@ -79,25 +79,74 @@ export function useGame() {
   return useQuery({ queryKey: ["game"], queryFn: () => api.getGame({}) });
 }
 
+/** Long enough to read the example or explanation before moving on. */
+const AUTO_NEXT_MS = 2500;
+/** For feedback that has nothing to read beyond "correct". */
+export const AUTO_NEXT_SHORT_MS = 1000;
+/** After tapping a speaker or a word: time to hear or read it. */
+const AUTO_NEXT_LISTEN_MS = 5000;
+
 /**
- * 選對了就直接繼續：答對回饋短暫顯示後自動進下一題，不用再點「繼續」。
- * Only for a first-try correct pick — after a wrong pick the continue
- * button stays so the player can read the answer and explanation first.
+ * 答對後自動進下一題，不用再點「繼續」；想快一點就點一下畫面。
+ * Tapping empty space moves on at once. Tapping a control (speaker, word
+ * meaning) means the player is still studying, so the wait starts over.
+ * After a wrong first pick, screens show a continue button instead.
  * The advance callback is read through a ref so re-renders (combo, reward
  * toasts) never restart the timer, and leaving the screen cancels it.
  */
 export function useAutoAdvance(
   active: boolean,
   advance: () => void,
-  delayMs = 900,
+  delayMs = AUTO_NEXT_MS,
 ) {
   const advanceRef = useRef(advance);
   advanceRef.current = advance;
   useEffect(() => {
     if (!active) return;
-    const t = setTimeout(() => advanceRef.current(), delayMs);
-    return () => clearTimeout(t);
+    const startedAt = performance.now();
+    let finished = false;
+    const go = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      advanceRef.current();
+    };
+    let timer = setTimeout(go, delayMs);
+    const onClick = (event: MouseEvent) => {
+      // The tap that picked the answer (or its double tap) is not a skip.
+      if (finished || performance.now() - startedAt < 300) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("button, a, input, textarea, [role='button']")) {
+        clearTimeout(timer);
+        timer = setTimeout(go, AUTO_NEXT_LISTEN_MS);
+        return;
+      }
+      go();
+    };
+    // Capture phase: speaker buttons stop their clicks from bubbling.
+    document.addEventListener("click", onClick, true);
+    return () => {
+      finished = true;
+      clearTimeout(timer);
+      document.removeEventListener("click", onClick, true);
+    };
   }, [active, delayMs]);
+}
+
+/** Shown while a correct answer is about to move on by itself; being a
+ *  real button it also works with a keyboard or screen reader. */
+export function AutoNextFooter({ onNext }: { onNext: () => void }) {
+  return (
+    <StickyFooter scrollIntoView>
+      <button
+        type="button"
+        onClick={onNext}
+        className="min-h-11 w-full rounded-full text-sm font-bold text-[var(--dim)]"
+      >
+        點一下畫面，直接下一題
+      </button>
+    </StickyFooter>
+  );
 }
 
 // ---------------- sound effects ----------------
@@ -1932,7 +1981,7 @@ export function LevelPlayer({
             <SpeakButtons text={question.word.example} small />
           </div>
         </div>
-        {wrongPicks.size > 0 && (
+        {wrongPicks.size > 0 ? (
           <StickyFooter scrollIntoView>
             <button
               type="button"
@@ -1942,6 +1991,8 @@ export function LevelPlayer({
               {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
             </button>
           </StickyFooter>
+        ) : (
+          <AutoNextFooter onNext={continueNext} />
         )}
         </>
       )}
@@ -3098,7 +3149,6 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   useAutoAdvance(
     phase === "play" && selected != null && (speakingPassed || shadowDone),
     continueNext,
-    speakingPassed ? 1400 : 900,
   );
 
   if (phase === "learn") {
@@ -3250,6 +3300,7 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
               key={`${index}-${question.phrase.en}`}
               target={question.phrase.en}
               onPass={() => setSpeakingPassed(true)}
+              onRetry={() => setSpeakingPassed(false)}
             />
           )}
           <div
@@ -3567,7 +3618,6 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   useAutoAdvance(
     phase === "quiz" && selected != null && speakingPassed,
     continueNext,
-    1400,
   );
 
   if (phase === "learn") {
@@ -3671,6 +3721,7 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
             key={`${index}-${question.phrase.en}`}
             target={question.phrase.en}
             onPass={() => setSpeakingPassed(true)}
+            onRetry={() => setSpeakingPassed(false)}
           />
           <div
             className="anim-pop mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
@@ -5006,7 +5057,6 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
     autoAfterPick ||
       (phase === "play" && selected != null && speakingPassed),
     continueNext,
-    speakingPassed ? 1400 : 900,
   );
 
   if (phase === "learn") {
@@ -5177,6 +5227,7 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
               key={`${index}-${question.item.en}`}
               target={question.item.en}
               onPass={() => setSpeakingPassed(true)}
+              onRetry={() => setSpeakingPassed(false)}
             />
           )}
           <div
@@ -5198,7 +5249,7 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
               <SpeakButtons text={question.item.en} small />
             </div>
           </div>
-          {!autoAfterPick && (
+          {!autoAfterPick ? (
             <StickyFooter scrollIntoView>
               <button
                 type="button"
@@ -5208,6 +5259,8 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
                 {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
               </button>
             </StickyFooter>
+          ) : (
+            <AutoNextFooter onNext={continueNext} />
           )}
         </>
       )}

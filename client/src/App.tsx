@@ -41,7 +41,7 @@ import {
   stageBestStars,
   recordMistake,
   routeStages,
-  playSound, useAutoAdvance, useGame
+  playSound, AutoNextFooter, useAutoAdvance, useGame
 } from "./game";
 import { ChatStage } from "./practice";
 import { MistakesPage, WordBookPage, WordGamePage } from "./wordbook";
@@ -1046,7 +1046,7 @@ function LessonPlayer({
                 <MascotSay mood="cheer" size={46} text="答對了！就是這樣 🎉" />
                 <p className="mt-2 text-sm leading-relaxed">✅ {q.explanationZh}</p>
               </div>
-              {wrongPicks.length > 0 && (
+              {wrongPicks.length > 0 ? (
                 <StickyFooter scrollIntoView>
                   <button
                     type="button"
@@ -1056,6 +1056,8 @@ function LessonPlayer({
                     {qPos + 1 >= queue.length ? "看結果 🎁" : "繼續 →"}
                   </button>
                 </StickyFooter>
+              ) : (
+                <AutoNextFooter onNext={continueQuiz} />
               )}
             </>
           )}
