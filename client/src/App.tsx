@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "@hatch/space-sdk/client";
 import {
   Check,
-  Flame
+  ChevronRight,
+  Compass,
+  Flame,
 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
 import {
@@ -15,7 +17,6 @@ import {
   type Stage,
 } from "./data";
 import {
-  AchievementsPanel,
   AdventureMap,
   Confetti,
   Hud,
@@ -25,7 +26,6 @@ import {
   MatchGame,
   LearnCards,
   PlacementTest,
-  QuestsPanel,
   ReviewStage,
   RewardToast,
   SentenceStage,
@@ -45,7 +45,7 @@ import {
 } from "./game";
 import { ChatStage } from "./practice";
 import { MistakesPage, WordBookPage, WordGamePage } from "./wordbook";
-import { SpeakButtons, useQuietMode } from "./speech";
+import { SpeakButtons } from "./speech";
 import { StickyFooter } from "./footer";
 import {
   clearAllSnapshots,
@@ -54,9 +54,27 @@ import {
   readSnapshot,
   useWriteSnapshot,
 } from "./persist";
-import { readableError } from "./errors";
+import {
+  ExploreTab,
+  LessonReading,
+  MeTab,
+  NextStageCard,
+  PracticeTab,
+  TabBar,
+  type Tab,
+} from "./tabs";
 
-type HomeView = "home" | "mistakes" | "wordbook" | "wordgame";
+type HomeView = Tab | "mistakes" | "wordbook" | "wordgame";
+
+/** On-demand spaced review from the practice tab; not part of the route. */
+const PRACTICE_REVIEW: Stage = {
+  id: "practice-review",
+  worldId: "practice",
+  kind: "review",
+  titleZh: "今日複習",
+  emoji: "📖",
+  descZh: "複習到期和學過的單字",
+};
 
 interface NavSnap {
   stageId: string | null;
@@ -98,7 +116,6 @@ function AdventureView({
   error: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [quiet] = useQuietMode();
   const [playingLesson, setPlayingLesson] = useState(false);
   const [stage, setStage] = useState<Stage | null>(null);
   const [retakePlacement, setRetakePlacement] = useState(false);
@@ -143,7 +160,7 @@ function AdventureView({
   // Returning home refreshes the mistake badge / vocabulary total, since
   // mistakes and learned words are recorded fire-and-forget during play.
   useEffect(() => {
-    if (!stage && !playingLesson && view === "home") {
+    if (!stage && !playingLesson) {
       queryClient.invalidateQueries({ queryKey: ["mistakes"] });
       queryClient.invalidateQueries({ queryKey: ["wordbook"] });
     }
@@ -187,6 +204,11 @@ function AdventureView({
       setRetakePlacement(true);
       return;
     }
+    if (nav.view) setView(nav.view);
+    if (nav.stageId === PRACTICE_REVIEW.id) {
+      setStage(PRACTICE_REVIEW);
+      return;
+    }
     if (nav.stageId) {
       const idx = route.findIndex((st) => st.id === nav.stageId);
       const found = route[idx];
@@ -201,7 +223,6 @@ function AdventureView({
       }
     }
     if (nav.playingLesson) setPlayingLesson(true);
-    else if (nav.view && nav.view !== "home") setView(nav.view);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.data]);
 
@@ -260,6 +281,48 @@ function AdventureView({
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.data]);
+
+  // A new screen starts at the top, not at the old scroll position.
+  const screen = `${stage?.id ?? ""}|${playingLesson}|${retakePlacement}|${view}`;
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [screen]);
+
+  // The phone's back button/gesture goes back one screen instead of leaving
+  // the app in the middle of a stage. One history entry stands for "not on
+  // the first tab"; it is re-added while there is still somewhere to go.
+  const goBack = () => {
+    if (confirmReset) {
+      // A reset that is already running keeps its dialog until it settles.
+      if (!resetProgress.isPending) setConfirmReset(false);
+    } else if (stage) setStage(null);
+    else if (playingLesson) setPlayingLesson(false);
+    else if (retakePlacement) setRetakePlacement(false);
+    else if (view === "mistakes" || view === "wordbook" || view === "wordgame")
+      setView("practice");
+    else setView("home");
+  };
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
+  const nested =
+    stage != null || playingLesson || retakePlacement || confirmReset || view !== "home";
+  const [popCount, setPopCount] = useState(0);
+  useEffect(() => {
+    const onPop = () => {
+      goBackRef.current();
+      setPopCount((n) => n + 1);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    try {
+      const guarded = (history.state as { inApp?: boolean } | null)?.inApp === true;
+      if (nested && !guarded) history.pushState({ inApp: true }, "");
+    } catch {
+      // History can be unavailable in a sandboxed frame; buttons still work.
+    }
+  }, [nested, popCount]);
 
   // Full reset (explicitly confirmed in the dialog below): the server
   // clears every progress table, then local session snapshots are dropped
@@ -335,7 +398,7 @@ function AdventureView({
 
   if (stage) {
     const idx = route.findIndex((st) => st.id === stage.id);
-    const following = route[idx + 1] ?? null;
+    const following = idx >= 0 ? (route[idx + 1] ?? null) : null;
     // Strictly sequential with the three-star gate: the next stage unlocks
     // only when this stage's best result reaches three stars (stages before
     // the gate and already-unlocked stages are never relocked).
@@ -408,12 +471,12 @@ function AdventureView({
   }
 
   if (view === "mistakes") {
-    return <MistakesPage onExit={() => setView("home")} />;
+    return <MistakesPage onExit={() => setView("practice")} />;
   }
   if (view === "wordbook") {
     return (
       <WordBookPage
-        onExit={() => setView("home")}
+        onExit={() => setView("practice")}
         onPlayGame={() => setView("wordgame")}
       />
     );
@@ -421,19 +484,12 @@ function AdventureView({
   if (view === "wordgame") {
     return (
       <WordGamePage
-        onExit={() => setView("home")}
+        onExit={() => setView("practice")}
         onOpenWordBook={() => setView("wordbook")}
       />
     );
   }
 
-  const dateLabel = home
-    ? new Intl.DateTimeFormat("zh-TW", {
-        month: "long",
-        day: "numeric",
-        weekday: "long",
-      }).format(new Date(`${home.today}T12:00:00`))
-    : "";
   const cleared = game.data
     ? route.filter(
         (_, i) => game.data != null && isStageCleared(game.data, route, i),
@@ -458,260 +514,106 @@ function AdventureView({
     game.data && upcoming
       ? stageBestStars(game.data, route, upcoming.index)
       : 0;
-  const upcomingNeedsStars = upcomingStars >= 1 && upcomingStars < 3;
+
+  const tab: Tab =
+    view === "explore" || view === "practice" || view === "me" ? view : "home";
+  const pendingMistakes = mistakes.data?.pendingCount ?? 0;
+  const learnedTotal = wordBook.data?.total ?? 0;
+  const dueCount = home?.vocabDue ?? 0;
+  const readToday =
+    game.data?.quests.some((q) => q.id === "reading" && q.progress >= q.target) ??
+    false;
 
   return (
-    <div className="px-4 pb-16 pt-3">
-      <div>
-        <p className="text-sm font-medium text-[var(--dim)]">{dateLabel}</p>
-        <h1 className="mt-0.5 text-2xl font-black">
-          {home?.practicedToday
-            ? "今天已出發冒險，繼續衝！🚀"
-            : "勇者，今天的冒險開始了！⚔️"}
-        </h1>
-        <p className="mt-1 text-sm text-[var(--dim)]">
-          不用想今天要練什麼，系統都排好了，按「繼續」就進下一關。
-        </p>
-        {quiet ? (
-          <p className="mt-2 inline-block rounded-full bg-[var(--teal)] px-3 py-1 text-xs font-black text-white">
-            🤫 安靜模式中：不播放聲音、不用開口，聽力看文字，一樣過關拿獎勵
-          </p>
-        ) : (
-          <p className="mt-2 text-xs font-semibold text-[var(--dim)]">
-            不方便聽聲音或說話時，點右上角「安靜模式」，改看文字、點選作答。
-          </p>
-        )}
-      </div>
-
+    <div className="pb-20">
       {resetNotice && (
         <p
-          className="anim-pop mt-3 rounded-2xl bg-[#d7ffb8] px-4 py-3 text-sm font-bold text-[#2b5c00]"
+          className="anim-pop mx-4 mt-3 rounded-2xl bg-[#d7ffb8] px-4 py-3 text-sm font-bold text-[#2b5c00]"
           role="status"
         >
           {resetNotice}
         </p>
       )}
-
       {(loading || game.isPending) && (
-        <p className="mt-10 text-center text-sm text-[var(--dim)]">載入冒險路線…</p>
+        <p className="mt-10 text-center text-sm text-[var(--dim)]">載入中…</p>
       )}
       {(error || game.isError) && (
-        <p className="mt-10 text-center text-sm text-[var(--accent)]">
-          載入失敗，請重新整理頁面。
-        </p>
+        <div className="mt-10 text-center">
+          <p className="text-base text-[var(--accent)]">載入失敗，進度沒有受影響。</p>
+          <button
+            type="button"
+            onClick={() => queryClient.invalidateQueries()}
+            className="mt-3 min-h-11 rounded-full bg-[var(--surface)] px-5 font-bold shadow-sm"
+          >
+            重新載入
+          </button>
+        </div>
       )}
 
-      {game.data && (
-        <section
-          className="mt-5 overflow-hidden rounded-3xl bg-[var(--ink)] text-[var(--on-ink)]"
-          aria-label="下一關"
-        >
-          <div className="p-6">
-            {upcoming ? (
-
-              <>
-                <p className="text-xs font-bold uppercase tracking-widest opacity-70">
-                  {upcoming.stage.emoji} 第 {upcoming.index + 1} 關 ·{" "}
-                  {STAGE_KIND_LABEL[upcoming.stage.kind]}
-                </p>
-                <h2 className="mt-2 text-3xl font-black leading-tight">
-                  {upcoming.stage.titleZh}
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed opacity-85">
-                  {upcoming.stage.descZh}
-                </p>
-                {upcomingNeedsStars && (
-                  <p className="mt-2 inline-block rounded-full bg-[var(--gold)] px-3 py-1 text-xs font-black text-[#7a5800]">
-                    目前 {upcomingStars} 星，還差 {3 - upcomingStars}{" "}
-                    星——拿到三星才解鎖下一關，重玩題目會換一組
-                  </p>
-                )}
-                <div className="mt-4">
-                  <MascotSay
-                    dark
-                    mood={quiet ? "quiet" : "cheer"}
-                    size={58}
-                    text={
-                      quiet
-                        ? "我是芽芽 🤫 安靜模式陪你看文字闖關，獎勵一樣喔！"
-                        : "我是芽芽！今天也一關一關慢慢來，我陪你 🌱"
-                    }
-                  />
-                </div>
-                <div className="mt-4">
-                  <div className="flex justify-between text-xs font-bold opacity-80">
-                    <span>本單元進度</span>
-                    <span>
-                      {unitCleared}/{unitStages.length} · 已通關 {cleared} 關，路線一直延伸
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-3 overflow-hidden rounded-full bg-white/20">
-                    <div
-                      className="h-full rounded-full bg-[var(--green)] transition-all duration-500"
-                      style={{
-                        width: `${unitStages.length ? (unitCleared / unitStages.length) * 100 : 0}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-                <p className="mt-4 text-center text-sm font-bold opacity-85">
-                  {upcomingNeedsStars
-                    ? "按畫面最下面的按鈕重玩這一關，衝三星 👇"
-                    : "按畫面最下面的「繼續冒險」就進這一關 👇"}
-                </p>
-                {lesson?.completed && (
-                  <p className="mt-3 text-center text-xs opacity-75">
-                    ✓ 今日副本已完成，明天會有新主題
-                  </p>
-                )}
-                {!lesson && generate.isError && !generate.isPending ? (
-                  <div className="mt-3 text-center">
-                    <p className="text-xs opacity-85">
-                      今日副本產生失敗，路線關卡不受影響。
-                      {readableError(generate.error) && (
-                        <span className="mt-1 block">
-                          原因：{readableError(generate.error)}
-                        </span>
-                      )}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => generate.mutate()}
-                      className="btn-game mt-2 rounded-full bg-[var(--gold)] px-4 py-2 text-sm font-black text-[#7a5800]"
-                    >
-                      🔁 重新產生今日副本
-                    </button>
-                  </div>
-                ) : (
-                  !lesson && (
-                    <p className="mt-3 text-center text-xs opacity-75">
-                      {generate.isPending
-                        ? "今日副本準備中，先闖路線關卡…"
-                        : "今日副本稍後就到，先闖路線關卡"}
-                    </p>
-                  )
-                )}
-              </>
-            ) : (
-              <>
-                <p className="text-5xl" aria-hidden>👑</p>
-                <h2 className="mt-2 text-3xl font-black">全部通關！</h2>
-                <p className="mt-2 text-sm leading-relaxed opacity-85">
-                  你已經完成整條冒險路線。每天的今日副本會繼續帶來新主題，也可以回路線把每一關衝到 3 星。
-                </p>
-                {lesson && (
-                  <p className="mt-4 text-center text-sm font-bold opacity-85">
-                    按畫面最下面的按鈕進今日副本 👇
-                  </p>
-                )}
-              </>
-            )}
+      {game.data && tab === "home" && (
+        <div className="px-4 pt-4">
+          {upcoming && (
+            <NextStageCard
+              number={upcoming.index + 1}
+              kindLabel={STAGE_KIND_LABEL[upcoming.stage.kind]}
+              title={upcoming.stage.titleZh}
+              description={upcoming.stage.descZh}
+              stars={upcomingStars}
+              unitCleared={unitCleared}
+              unitTotal={unitStages.length}
+              onPlay={() => setStage(upcoming.stage)}
+            />
+          )}
+          {!readToday && (
+            <button
+              type="button"
+              onClick={() => setView("explore")}
+              className="mt-3 flex min-h-14 w-full items-center gap-3 rounded-2xl bg-[var(--surface)] px-4 py-2 text-left shadow-sm"
+            >
+              <Compass size={22} aria-hidden className="shrink-0 text-[var(--teal)]" />
+              <span className="flex-1 text-base font-bold">讀一則今天的新知</span>
+              <ChevronRight size={18} aria-hidden className="text-[var(--dim)]" />
+            </button>
+          )}
+          <div className="mt-6">
+            <AdventureMap game={game.data} onPlay={setStage} />
           </div>
-        </section>
+        </div>
       )}
-
-      {lesson && !lesson.completed && upcoming && (
-        <button
-          type="button"
-          onClick={() => {
+      {home && tab === "explore" && (
+        <ExploreTab
+          home={home}
+          generating={generate.isPending}
+          generateError={generate.error}
+          onGenerate={() => generate.mutate()}
+          onPlayLesson={() => {
             playSound("click");
             setPlayingLesson(true);
           }}
-          className="btn-game mt-3 flex w-full items-center justify-between rounded-2xl bg-[var(--surface)] px-4 py-3 text-left shadow-sm"
-        >
-          <span className="text-sm font-bold">
-            ⚔️ 加碼挑戰：今日副本「{lesson.themeZh}」
-            <span className="block text-xs font-semibold text-[var(--dim)]">
-              想多練一點再點，不點也沒關係
-            </span>
-          </span>
-          <span className="shrink-0 rounded-full bg-[var(--gold)] px-3 py-1 text-xs font-black text-[#7a5800]">
-            +{30 + lesson.quiz.length * 5} XP
-          </span>
-        </button>
+        />
       )}
-
-      <div className="mt-3 grid grid-cols-3 gap-2.5">
-        <button
-          type="button"
-          onClick={() => {
-            playSound("click");
-            setView("mistakes");
+      {tab === "practice" && (
+        <PracticeTab
+          pendingMistakes={pendingMistakes}
+          learnedTotal={learnedTotal}
+          dueCount={dueCount}
+          onReview={() => setStage(PRACTICE_REVIEW)}
+          onMistakes={() => setView("mistakes")}
+          onWordBook={() => setView("wordbook")}
+          onWordGame={() => setView("wordgame")}
+        />
+      )}
+      {game.data && tab === "me" && (
+        <MeTab
+          game={game.data}
+          learnedTotal={learnedTotal}
+          clearedCount={cleared}
+          onRetakePlacement={() => setRetakePlacement(true)}
+          onReset={() => {
+            setResetError("");
+            setConfirmReset(true);
           }}
-          className="btn-game relative rounded-3xl bg-[var(--surface)] px-2 py-3.5 text-center shadow-sm"
-        >
-          <span className="block text-2xl" aria-hidden>📕</span>
-          <span className="mt-0.5 block text-sm font-black">錯題集</span>
-          <span className="block text-xs font-semibold text-[var(--dim)]">
-            {mistakes.data
-              ? mistakes.data.pendingCount > 0
-                ? `${mistakes.data.pendingCount} 題待複習`
-                : "都掌握了 🎉"
-              : "答錯的題目"}
-          </span>
-          {mistakes.data != null && mistakes.data.pendingCount > 0 && (
-            <span className="absolute right-2 top-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-xs font-black text-white">
-              {mistakes.data.pendingCount}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            playSound("click");
-            setView("wordbook");
-          }}
-          className="btn-game rounded-3xl bg-[var(--surface)] px-2 py-3.5 text-center shadow-sm"
-        >
-          <span className="block text-2xl" aria-hidden>📖</span>
-          <span className="mt-0.5 block text-sm font-black">單詞練習本</span>
-          <span className="block text-xs font-semibold text-[var(--dim)]">
-            {wordBook.data
-              ? `累計 ${wordBook.data.total} 個單詞`
-              : "學過的單詞"}
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            playSound("click");
-            setView("wordgame");
-          }}
-          className="btn-game rounded-3xl bg-[var(--surface)] px-2 py-3.5 text-center shadow-sm"
-        >
-          <span className="block text-2xl" aria-hidden>🎮</span>
-          <span className="mt-0.5 block text-sm font-black">單詞遊戲</span>
-          <span className="block text-xs font-semibold text-[var(--dim)]">
-            配對 · 拼字 · 選意思
-          </span>
-        </button>
-      </div>
-
-      {home && (
-        <p className="mt-3 text-center text-xs font-semibold text-[var(--dim)]">
-          🌱 累計詞彙量 {wordBook.data?.total ?? home.vocabTotal} 個單詞
-          {home.vocabDue > 0 ? ` · ${home.vocabDue} 個待複習（複習關會安排）` : ""}
-          {" · "}
-          <button
-            type="button"
-            onClick={() => setRetakePlacement(true)}
-            className="font-bold text-[var(--teal)] underline"
-          >
-            重新測程度
-          </button>
-          {" · "}
-          <button
-            type="button"
-            onClick={() => {
-              playSound("click");
-              setResetError("");
-              setConfirmReset(true);
-            }}
-            className="font-bold text-[var(--accent)] underline"
-          >
-            全部重置
-          </button>
-        </p>
+        />
       )}
 
       {confirmReset && (
@@ -760,59 +662,21 @@ function AdventureView({
         </div>
       )}
 
-      {game.data && (
-        <div className="mt-6">
-          <QuestsPanel game={game.data} />
-        </div>
-      )}
-      {game.data && (
-        <div className="mt-8">
-          <AdventureMap game={game.data} onPlay={setStage} />
-        </div>
-      )}
-      {game.data && (
-        <div className="mt-8">
-          <AchievementsPanel game={game.data} />
-        </div>
-      )}
-
-      {game.data && upcoming && (
-        <StickyFooter>
-          <button
-            type="button"
-            onClick={() => {
-              playSound("click");
-              setStage(upcoming.stage);
-            }}
-            className="btn-game w-full rounded-full bg-[var(--green)] py-4 text-xl font-black text-white"
-          >
-            {upcomingNeedsStars
-              ? `▶ 重玩衝三星（還差 ${3 - upcomingStars} 星）`
-              : "▶ 繼續冒險"}
-          </button>
-        </StickyFooter>
-      )}
-      {game.data && !upcoming && lesson && (
-        <StickyFooter>
-          <button
-            type="button"
-            onClick={() => {
-              playSound("click");
-              setPlayingLesson(true);
-            }}
-            className="btn-game w-full rounded-full bg-[var(--green)] py-4 text-xl font-black text-white"
-          >
-            ▶ 繼續：今日副本
-          </button>
-        </StickyFooter>
-      )}
+      <TabBar
+        tab={tab}
+        badges={{
+          explore: readToday ? undefined : "今天的新知還沒讀",
+          practice: pendingMistakes + dueCount > 0 ? "有題目待複習" : undefined,
+        }}
+        onChange={setView}
+      />
     </div>
   );
 }
 
 // ---------------- Lesson player ----------------
 
-type Step = "learn" | "quiz" | "done";
+type Step = "learn" | "read" | "quiz" | "done";
 
 function LessonPlayer({
   lesson,
@@ -951,6 +815,7 @@ function LessonPlayer({
   const isReview = qPos >= lesson.quiz.length;
   const steps: { id: Step; label: string }[] = [
     { id: "learn", label: "新單詞" },
+    { id: "read", label: "短文" },
     { id: "quiz", label: "小挑戰" },
     { id: "done", label: "完成" },
   ];
@@ -1055,7 +920,7 @@ function LessonPlayer({
             exampleEn: v.exampleEn,
           }))}
           title="今日新單詞登場"
-          onDone={() => setStep("quiz")}
+          onDone={() => setStep("read")}
           onExit={exit}
           persistKey={`learn:lesson:${lesson.date}`}
           onCardSeen={(card) => {
@@ -1065,6 +930,29 @@ function LessonPlayer({
             }
           }}
         />
+      )}
+
+      {step === "read" && (
+        <section className="mt-4">
+          <h2 className="text-2xl font-black">{lesson.themeZh}</h2>
+          <p className="mt-1 text-base text-[var(--dim)]">{lesson.introZh}</p>
+          <div className="mt-3 rounded-3xl bg-[var(--surface)] p-5 shadow-sm">
+            <LessonReading lesson={lesson} showWords={false} />
+          </div>
+          <StickyFooter>
+            <button
+              type="button"
+              onClick={() => {
+                playSound("click");
+                setStep("quiz");
+                window.scrollTo({ top: 0 });
+              }}
+              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+            >
+              讀完了，開始小挑戰
+            </button>
+          </StickyFooter>
+        </section>
       )}
 
       {step === "quiz" && q && (

@@ -4,10 +4,10 @@
 @theme {
   /* Compact, system-app-like type scale: one question plus its continue
      button should fit a phone screen without scrolling. */
-  --text-xs: 11px;
-  --text-xs--line-height: 15px;
-  --text-sm: 13px;
-  --text-sm--line-height: 18px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
   --text-base: 15px;
   --text-base--line-height: 22px;
   --text-lg: 16px;
@@ -42,6 +42,7 @@
   --purple: #ce82ff;
   --blue: #1cb0f6;
   --ink: #16283f;
+  --hero: #16283f;
   --on-ink: #f4f7fb;
   --radius: 16px;
   --space-surface: var(--surface);
@@ -69,6 +70,7 @@
     --purple: #ce82ff;
     --blue: #1cb0f6;
     --ink: #eaf1f9;
+    --hero: #1e2f4a;
     --on-ink: #0d1622;
   }
 }
@@ -95,9 +97,8 @@ body {
 
 /* ---- game animations ---- */
 @keyframes pop-in {
-  0% { transform: scale(0.4); opacity: 0; }
-  60% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
+  0% { transform: translateY(8px) scale(0.98); opacity: 0; }
+  100% { transform: none; opacity: 1; }
 }
 @keyframes float-y {
   0%, 100% { transform: translateY(0); }
@@ -141,7 +142,7 @@ body {
 /* backwards, not both: retaining the final transform would make this
    element a containing block and break position:fixed descendants
    (the sticky footer / drag chip inside animated question cards). */
-.anim-pop { animation: pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.anim-pop { animation: pop-in 0.22s ease-out backwards; }
 .anim-float { animation: float-y 2.2s ease-in-out infinite; }
 .anim-wiggle { animation: wiggle 0.5s ease-in-out infinite; }
 .anim-shake { animation: shake-x 0.45s ease-in-out; }
@@ -170,6 +171,10 @@ body {
   .anim-pop, .anim-float, .anim-wiggle, .anim-shake,
   .anim-xp-rise, .anim-pulse-ring, .anim-damage, .anim-current-node, .confetti-piece {
     animation: none !important;
+  }
+  /* Only purely decorative effects disappear. Everything else (question
+     cards, the next stage, reward text) must stay visible. */
+  .anim-damage, .confetti-piece {
     opacity: 0;
   }
 }

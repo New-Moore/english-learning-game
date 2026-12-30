@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Check,
   Flame,
   Mic,
@@ -555,6 +556,7 @@ const QUEST_META: Record<string, { emoji: string; label: string }> = {
   chat: { emoji: "💬", label: "完成 1 次英文對話" },
   listening: { emoji: "🎧", label: "聽力答對 3 句" },
   travel: { emoji: "✈️", label: "收集 3 句旅遊英文" },
+  reading: { emoji: "🧭", label: "讀 1 則新知" },
   xp: { emoji: "⚡", label: "今天賺到 60 XP" },
 };
 
@@ -644,6 +646,15 @@ const ACHIEVEMENT_META: Record<string, { emoji: string; label: string; desc: str
   vocab_10: { emoji: "📚", label: "收藏家", desc: "單字本收集 10 個單字" },
   streak_3: { emoji: "🌱", label: "養成習慣", desc: "連續練習 3 天" },
   streak_7: { emoji: "🏆", label: "一週不間斷", desc: "連續練習 7 天" },
+  levels_30: { emoji: "🧗", label: "登山家", desc: "通過 30 個關卡" },
+  levels_60: { emoji: "🚀", label: "遠征隊長", desc: "通過 60 個關卡" },
+  levels_100: { emoji: "🌌", label: "星際旅人", desc: "通過 100 個關卡" },
+  words_50: { emoji: "📗", label: "詞彙新芽", desc: "學會 50 個單詞" },
+  words_150: { emoji: "📘", label: "詞彙大樹", desc: "學會 150 個單詞" },
+  words_300: { emoji: "📙", label: "詞彙森林", desc: "學會 300 個單詞" },
+  streak_30: { emoji: "📅", label: "一個月的堅持", desc: "連續練習 30 天" },
+  streak_100: { emoji: "💎", label: "百日達人", desc: "連續練習 100 天" },
+  xp_5000: { emoji: "🏰", label: "英文城主", desc: "累積 5000 XP" },
 };
 
 export function AchievementsPanel({ game }: { game: Game }) {
@@ -795,6 +806,9 @@ export function AdventureMap({
   onPlay: (stage: Stage) => void;
 }) {
   const [notice, setNotice] = useState("");
+  // Only the current unit is open: after months the route is hundreds of
+  // stages long and the next one must not be buried under finished units.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const starsOf = stageStars(game);
   const units = routeUnits(game);
   const route = [...STAGES, ...units.flatMap((u) => u.stages)];
@@ -812,7 +826,7 @@ export function AdventureMap({
   return (
     <section aria-label="冒險路線">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="text-xl font-black">🗺️ 冒險路線</h2>
+        <h2 className="text-xl font-black">冒險路線</h2>
         <p className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
           <span>
             已通關 {clearedCount} 關
@@ -823,7 +837,7 @@ export function AdventureMap({
         </p>
       </div>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        一關一關往下走：每一關拿到 ⭐⭐⭐ 三星，才解鎖下一關；一星或兩星就重玩衝三星，重玩題目會換一組。路線會一直往下延伸；已完成的可以重玩複習。
+        拿到三星就解鎖下一關。點單元標題可以展開，重玩以前的關卡。
       </p>
 
       {notice && (
@@ -835,6 +849,9 @@ export function AdventureMap({
       {worlds.map((world) => {
         const stages = route.filter((st) => st.worldId === world.id);
         const height = stages.length * ROW_H;
+        const open =
+          toggled[world.id] ??
+          (current == null || current.stage.worldId === world.id);
         const points = stages.map((st, i) => {
           const idx = route.findIndex((x) => x.id === st.id);
           return {
@@ -846,9 +863,14 @@ export function AdventureMap({
           .map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)
           .join(" ");
         return (
-          <div key={world.id} className="mt-7">
-            <div
-              className="flex items-center gap-3 rounded-3xl p-4 text-white shadow-[0_4px_0_rgba(0,0,0,0.18)]"
+          <div key={world.id} className="mt-3">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() =>
+                setToggled((prev) => ({ ...prev, [world.id]: !open }))
+              }
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-white"
               style={{ backgroundColor: world.color }}
             >
               <span className="text-3xl" aria-hidden>{world.emoji}</span>
@@ -866,9 +888,14 @@ export function AdventureMap({
                 }
                 /{stages.length} 通關
               </span>
-            </div>
+              <ChevronDown
+                size={20}
+                aria-hidden
+                className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+              />
+            </button>
 
-            <div className="relative" style={{ height }}>
+            {open && <div className="relative" style={{ height }}>
               <svg
                 className="absolute inset-0 h-full w-full"
                 viewBox={`0 0 100 ${height}`}
@@ -1000,11 +1027,11 @@ export function AdventureMap({
                   </div>
                 );
               })}
-            </div>
+            </div>}
           </div>
         );
       })}
-      <div className="mt-2 flex flex-col items-center" aria-hidden>
+      <div className="mt-6 flex flex-col items-center" aria-hidden>
         <div className="flex flex-col items-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <span

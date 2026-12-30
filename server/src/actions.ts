@@ -124,6 +124,18 @@ const THEMES = [
   "Family and Home 家人與家庭",
   "Exercise and Sports 運動",
   "Feelings and Opinions 感受與意見",
+  "Amazing Animals 驚奇的動物",
+  "Our Solar System 太陽系",
+  "Food Around the World 世界各地的食物",
+  "Great Inventions 改變生活的發明",
+  "The Human Body 人體的奧祕",
+  "Oceans and Islands 海洋與島嶼",
+  "Festivals Around the World 世界節慶",
+  "Taiwan for Visitors 向外國朋友介紹台灣",
+  "Famous Buildings 有名的建築",
+  "Caring for the Earth 愛護地球",
+  "Where Words Come From 英文單字的由來",
+  "Sports Stories 運動的故事",
 ];
 
 async function logPractice(ctx: Ctx, kind: string) {
@@ -207,6 +219,7 @@ const DAILY_CAPS: Record<string, number> = {
   travel: 15,
   level_replay: 20,
   wordgame: 30,
+  reading: 15,
 };
 
 /**
@@ -288,6 +301,15 @@ const ACHIEVEMENT_IDS = [
   "vocab_10",
   "streak_3",
   "streak_7",
+  "levels_30",
+  "levels_60",
+  "levels_100",
+  "words_50",
+  "words_150",
+  "words_300",
+  "streak_30",
+  "streak_100",
+  "xp_5000",
 ] as const;
 
 async function checkAchievements(ctx: Ctx): Promise<string[]> {
@@ -295,8 +317,14 @@ async function checkAchievements(ctx: Ctx): Promise<string[]> {
   const player = await ensurePlayer(ctx);
   const levels = await db.select().from(schema.levelResults);
   // Only stages actually played to the end count (not old placement skips).
-  const cleared = levels.filter((l) => l.stars >= 1 && l.completions >= 1);
+  const cleared = levels.filter(
+    (l) =>
+      l.stars >= 1 && l.completions >= 1 && l.levelId !== "practice-review",
+  );
   const vocabRows = await db.select({ id: schema.vocab.id }).from(schema.vocab);
+  const learnedRows = await db
+    .select({ id: schema.learnedWords.id })
+    .from(schema.learnedWords);
   const streak = await computeStreak(ctx);
   const earned: Record<string, boolean> = {
     first_clear: cleared.length >= 1,
@@ -315,6 +343,15 @@ async function checkAchievements(ctx: Ctx): Promise<string[]> {
     vocab_10: vocabRows.length >= 10,
     streak_3: streak >= 3,
     streak_7: streak >= 7,
+    levels_30: cleared.length >= 30,
+    levels_60: cleared.length >= 60,
+    levels_100: cleared.length >= 100,
+    words_50: learnedRows.length >= 50,
+    words_150: learnedRows.length >= 150,
+    words_300: learnedRows.length >= 300,
+    streak_30: streak >= 30,
+    streak_100: streak >= 100,
+    xp_5000: player.xp >= 5000,
   };
   const existing = await db.select().from(schema.achievements);
   const have = new Set(existing.map((a) => a.id));
@@ -390,6 +427,12 @@ async function questStates(ctx: Ctx): Promise<QuestDef[]> {
       progress: Math.min(3, countKind("travel")),
       target: 3,
       rewardXp: 18,
+    },
+    {
+      id: "reading",
+      progress: Math.min(1, countKind("reading")),
+      target: 1,
+      rewardXp: 10,
     },
     {
       id: "xp",
@@ -633,7 +676,7 @@ export const Actions = {
             : "") +
           `Requirements: themeEn is a short English title, themeZh its Traditional Chinese translation. introZh: 1-2 sentences in Traditional Chinese introducing today's focus. ` +
           `vocab: exactly 5 useful words or short phrases for this theme, each with IPA phonetic, part of speech, Traditional Chinese meaning, a natural example sentence and its Traditional Chinese translation. ` +
-          `sentences: exactly 3 natural spoken sentences for listening and shadowing practice on this theme, each with Traditional Chinese translation. ` +
+          `sentences: exactly 4 short sentences that read in order as one mini article teaching the learner one interesting, specific thing about this theme. Only use widely known, well-established facts; never invent numbers, names, quotes or recent news. Each has a Traditional Chinese translation. ` +
           `quiz: exactly 4 multiple-choice questions testing today's vocab and sentences; each has 4 options, the correct answerIndex, and a brief Traditional Chinese explanation. ` +
           `conversationPromptEn: an opening line a conversation partner would say to start a role-play on this theme; conversationPromptZh: Traditional Chinese hint telling the learner what to try to say. ` +
           `tipZh: one practical Traditional Chinese tip about pronunciation, usage, or a common mistake Taiwanese learners make on this theme.`,
@@ -969,12 +1012,16 @@ export const Actions = {
     description:
       "Awards XP for a small in-game action (listening answered correctly, travel phrase listened to); each eventKey counts once and daily caps apply.",
     request: z.object({
-      kind: z.enum(["listening", "travel", "wordgame"]),
+      kind: z.enum(["listening", "travel", "wordgame", "reading"]),
       eventKey: z.string().min(1).max(160),
     }),
     response: z.object({ xpAwarded: z.number() }),
     async handler(ctx, args) {
-      const xp = args.kind === "listening" ? 10 : args.kind === "wordgame" ? 15 : 3;
+      const xp = { listening: 10, wordgame: 15, reading: 5, travel: 3 }[args.kind];
+      // Finishing any practice keeps the streak, not only route stages.
+      if (args.kind === "reading" || args.kind === "wordgame") {
+        await logPractice(ctx, args.kind);
+      }
       const granted = await award(
         ctx,
         `${args.kind}:${taipeiToday()}:${args.eventKey}`,
@@ -1493,7 +1540,15 @@ export const Actions = {
     description:
       "Daily quest rewards are credited automatically when a quest completes; this remains only as a no-op fallback for older clients and never double-pays.",
     request: z.object({
-      questId: z.enum(["level", "level3", "chat", "listening", "travel", "xp"]),
+      questId: z.enum([
+        "level",
+        "level3",
+        "chat",
+        "listening",
+        "travel",
+        "reading",
+        "xp",
+      ]),
     }),
     response: z.object({
       ok: z.boolean(),

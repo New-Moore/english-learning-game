@@ -34,7 +34,7 @@ function BackBar({ title, onExit }: { title: string; onExit: () => void }) {
         onClick={onExit}
         className="rounded-full bg-[var(--surface-alt)] px-3 py-1.5 text-sm font-medium"
       >
-        ← 回首頁
+        ← 返回
       </button>
       <h1 className="text-xl font-black">{title}</h1>
     </div>
@@ -750,7 +750,7 @@ function GameResult({
           onClick={onExit}
           className="btn-game rounded-full bg-[var(--surface)] py-3.5 font-bold shadow-sm"
         >
-          回首頁
+          回練習
         </button>
       </div>
     </section>
