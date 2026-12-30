@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDown,
   Check,
   Flame,
   Mic,
@@ -29,7 +30,7 @@ import {
   SENTENCE_SETS,
   SHORT_LISTEN,
   type SentenceItem,
-  WORD_GLOSS,
+  wordMeaning,
   STAGES,
   STAGE_KIND_LABEL,
   tierForCorrect,
@@ -552,9 +553,10 @@ export function MascotSay({
 const QUEST_META: Record<string, { emoji: string; label: string }> = {
   level: { emoji: "🗺️", label: "通過 1 個關卡" },
   level3: { emoji: "🚀", label: "通過 3 個關卡" },
-  chat: { emoji: "💬", label: "對話練習 3 回合" },
+  chat: { emoji: "💬", label: "完成 1 次英文對話" },
   listening: { emoji: "🎧", label: "聽力答對 3 句" },
   travel: { emoji: "✈️", label: "收集 3 句旅遊英文" },
+  reading: { emoji: "🧭", label: "讀 1 則新知" },
   xp: { emoji: "⚡", label: "今天賺到 60 XP" },
 };
 
@@ -577,7 +579,7 @@ export function QuestsPanel({ game }: { game: Game }) {
             quiet && q.id === "listening"
               ? { emoji: "👀", label: "看懂 3 句英文（安靜模式）" }
               : quiet && q.id === "chat"
-                ? { emoji: "⌨️", label: "打字對話 3 回合（安靜模式）" }
+                ? { emoji: "⌨️", label: "打字完成 1 次對話（安靜模式）" }
                 : base;
           const done = q.progress >= q.target;
           return (
@@ -644,6 +646,15 @@ const ACHIEVEMENT_META: Record<string, { emoji: string; label: string; desc: str
   vocab_10: { emoji: "📚", label: "收藏家", desc: "單字本收集 10 個單字" },
   streak_3: { emoji: "🌱", label: "養成習慣", desc: "連續練習 3 天" },
   streak_7: { emoji: "🏆", label: "一週不間斷", desc: "連續練習 7 天" },
+  levels_30: { emoji: "🧗", label: "登山家", desc: "通過 30 個關卡" },
+  levels_60: { emoji: "🚀", label: "遠征隊長", desc: "通過 60 個關卡" },
+  levels_100: { emoji: "🌌", label: "星際旅人", desc: "通過 100 個關卡" },
+  words_50: { emoji: "📗", label: "詞彙新芽", desc: "學會 50 個單詞" },
+  words_150: { emoji: "📘", label: "詞彙大樹", desc: "學會 150 個單詞" },
+  words_300: { emoji: "📙", label: "詞彙森林", desc: "學會 300 個單詞" },
+  streak_30: { emoji: "📅", label: "一個月的堅持", desc: "連續練習 30 天" },
+  streak_100: { emoji: "💎", label: "百日達人", desc: "連續練習 100 天" },
+  xp_5000: { emoji: "🏰", label: "英文城主", desc: "累積 5000 XP" },
 };
 
 export function AchievementsPanel({ game }: { game: Game }) {
@@ -795,6 +806,9 @@ export function AdventureMap({
   onPlay: (stage: Stage) => void;
 }) {
   const [notice, setNotice] = useState("");
+  // Only the current unit is open: after months the route is hundreds of
+  // stages long and the next one must not be buried under finished units.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const starsOf = stageStars(game);
   const units = routeUnits(game);
   const route = [...STAGES, ...units.flatMap((u) => u.stages)];
@@ -812,7 +826,7 @@ export function AdventureMap({
   return (
     <section aria-label="冒險路線">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="text-xl font-black">🗺️ 冒險路線</h2>
+        <h2 className="text-xl font-black">冒險路線</h2>
         <p className="flex items-center gap-2 text-sm font-bold text-[var(--dim)]">
           <span>
             已通關 {clearedCount} 關
@@ -823,7 +837,7 @@ export function AdventureMap({
         </p>
       </div>
       <p className="mt-1 text-sm text-[var(--dim)]">
-        一關一關往下走：每一關拿到 ⭐⭐⭐ 三星，才解鎖下一關；一星或兩星就重玩衝三星，重玩題目會換一組。路線會一直往下延伸；已完成的可以重玩複習。
+        拿到三星就解鎖下一關。點單元標題可以展開，重玩以前的關卡。
       </p>
 
       {notice && (
@@ -835,6 +849,9 @@ export function AdventureMap({
       {worlds.map((world) => {
         const stages = route.filter((st) => st.worldId === world.id);
         const height = stages.length * ROW_H;
+        const open =
+          toggled[world.id] ??
+          (current == null || current.stage.worldId === world.id);
         const points = stages.map((st, i) => {
           const idx = route.findIndex((x) => x.id === st.id);
           return {
@@ -846,9 +863,14 @@ export function AdventureMap({
           .map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x} ${pt.y}`)
           .join(" ");
         return (
-          <div key={world.id} className="mt-7">
-            <div
-              className="flex items-center gap-3 rounded-3xl p-4 text-white shadow-[0_4px_0_rgba(0,0,0,0.18)]"
+          <div key={world.id} className="mt-3">
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() =>
+                setToggled((prev) => ({ ...prev, [world.id]: !open }))
+              }
+              className="flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-white"
               style={{ backgroundColor: world.color }}
             >
               <span className="text-3xl" aria-hidden>{world.emoji}</span>
@@ -866,9 +888,14 @@ export function AdventureMap({
                 }
                 /{stages.length} 通關
               </span>
-            </div>
+              <ChevronDown
+                size={20}
+                aria-hidden
+                className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
+              />
+            </button>
 
-            <div className="relative" style={{ height }}>
+            {open && <div className="relative" style={{ height }}>
               <svg
                 className="absolute inset-0 h-full w-full"
                 viewBox={`0 0 100 ${height}`}
@@ -1000,11 +1027,11 @@ export function AdventureMap({
                   </div>
                 );
               })}
-            </div>
+            </div>}
           </div>
         );
       })}
-      <div className="mt-2 flex flex-col items-center" aria-hidden>
+      <div className="mt-6 flex flex-col items-center" aria-hidden>
         <div className="flex flex-col items-center gap-1.5">
           {[0, 1, 2].map((i) => (
             <span
@@ -1042,7 +1069,13 @@ function buildQuestion(
   kind: QuestionKind,
   prev?: Question,
 ): Question {
-  const others = ALL_WORDS.filter((x) => x.en !== word.en);
+  // Never offer a second correct answer: skip words sharing a meaning.
+  const meanings = new Set(word.zh.split("／"));
+  const others = ALL_WORDS.filter(
+    (x) =>
+      x.en.toLowerCase() !== word.en.toLowerCase() &&
+      !x.zh.split("／").some((zh) => meanings.has(zh)),
+  );
   if (kind === "reverse" || kind === "blank") {
     const options = shuffleOptions(
       [
@@ -1164,6 +1197,18 @@ export function saveMistake(word: string, meaningZh: string, exampleEn = "") {
       source: "manual",
     })
     .catch(() => {});
+}
+
+/** Learned single words as quiz words; ignores rows without a real meaning. */
+function learnedGameWords(
+  words: { word: string; meaningZh: string; exampleEn: string }[] | undefined,
+): GameWord[] {
+  return (words ?? [])
+    .filter(
+      (w) =>
+        w.meaningZh && w.meaningZh.toLowerCase() !== w.word.toLowerCase(),
+    )
+    .map((w) => ({ en: w.word, zh: w.meaningZh, example: w.exampleEn }));
 }
 
 /** Wrong questions go into the mistake book （錯題集） for re-practice. */
@@ -2114,6 +2159,10 @@ export function SpeedGame({
   nextLockedByStars?: boolean;
 }) {
   const snapKey = "stage:speed";
+  const learned = useQuery({
+    queryKey: ["wordbook"],
+    queryFn: () => api.getWordBook({}),
+  });
   interface SpeedSnap {
     attemptKey: string;
     phase: "ready" | "play" | "result";
@@ -2188,10 +2237,14 @@ export function SpeedGame({
       ...usedWordsRef.current,
       ...prevRoundWordsRef.current,
     ]);
-    const pool = ALL_WORDS.filter((w) => !avoid.has(w.en));
+    // Only quiz words the player has been taught (when there are enough).
+    const known = learnedGameWords(learned.data?.words);
+    const source = known.length >= 10 ? known : ALL_WORDS;
+    const pool = source.filter((w) => !avoid.has(w.en));
+    const rest = source.filter((w) => w.en !== question?.word.en);
     const word =
       pool[Math.floor(Math.random() * pool.length)] ??
-      ALL_WORDS[Math.floor(Math.random() * ALL_WORDS.length)];
+      rest[Math.floor(Math.random() * rest.length)];
     if (!word) return;
     usedWordsRef.current.add(word.en);
     setQuestion(buildQuestion(word, Math.random() < 0.5 ? "meaning" : "reverse"));
@@ -2337,6 +2390,7 @@ export function SpeedGame({
           <button
             type="button"
             onClick={start}
+            disabled={learned.isPending}
             className="btn-game rounded-full bg-[var(--accent)] py-4 text-xl font-black text-white"
           >
             開始挑戰 ▶
@@ -2649,7 +2703,10 @@ function QuietShadow({ en }: { en: string }) {
       ? restored.order
       : shuffle(words.map((_, i) => i)),
   );
-  const [picked, setPicked] = useState<number[]>(restored?.picked ?? []);
+  const [picked, setPicked] = useState<number[]>(
+    // A finished sentence starts over next time instead of showing as done.
+    restored && restored.picked.length < words.length ? restored.picked : [],
+  );
   const [wrongTap, setWrongTap] = useState<number | null>(null);
   const done = picked.length === words.length;
 
@@ -3565,8 +3622,7 @@ interface ReviewCard {
 
 export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStars = false }: StagePlayerProps) {
   const queryClient = useQueryClient();
-  const due = useQuery({ queryKey: ["dueVocab"], queryFn: () => api.dueVocab({}) });
-  const snapKey = `stage:${stage.id}`;
+    const snapKey = `stage:${stage.id}`;
   interface ReviewSnap {
     attemptKey: string;
     phase: "play" | "result";
@@ -3587,6 +3643,15 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   const [attemptKey, setAttemptKey] = useState(
     () => restored?.attemptKey ?? newAttemptKey(stage.id),
   );
+  // Keyed by run: a cached list would bring back words reviewed a moment ago.
+  const due = useQuery({
+    queryKey: ["dueVocab", attemptKey],
+    queryFn: () => api.dueVocab({}),
+  });
+  const learned = useQuery({
+    queryKey: ["wordbook"],
+    queryFn: () => api.getWordBook({}),
+  });
   const [queue, setQueue] = useState<ReviewCard[] | null>(
     restored?.queue ?? null,
   );
@@ -3627,7 +3692,7 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   );
 
   useEffect(() => {
-    if (!due.data || queue != null) return;
+    if (!due.data || learned.isPending || queue != null) return;
     const dueCards: ReviewCard[] = due.data.items.slice(0, 8).map((item) => ({
       id: item.id,
       word: item.word,
@@ -3638,8 +3703,10 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     // Due words (including past mistakes) always come back — asked the
     // other way round on a replay; fill the rest with words the previous
     // run did not use, so the round is never identical.
+    const known = learnedGameWords(learned.data?.words);
+    const pool = known.length + dueCards.length >= 4 ? known : ALL_WORDS;
     const fill = sampleAvoiding(
-      ALL_WORDS.filter(
+      pool.filter(
         (w) => !dueCards.some((c) => c.word.toLowerCase() === w.en.toLowerCase()),
       ),
       Math.max(0, 6 - dueCards.length),
@@ -3662,7 +3729,7 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setQueue(cards);
     setTotalCards(cards.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [due.data, attempt]);
+  }, [due.data, learned.isPending, attempt]);
 
   const current = queue?.[0];
   const done = queue != null && queue.length === 0;
@@ -3704,7 +3771,6 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setResult(null);
     setFinishedAt(undefined);
     finishedRef.current = false;
-    queryClient.invalidateQueries({ queryKey: ["dueVocab"] });
   }
 
   function exit() {
@@ -3760,7 +3826,29 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     }
   }
 
-  if (due.isPending || queue == null) {
+  if (due.isError && queue == null) {
+    return (
+      <div className="px-4 pb-16 pt-10 text-center">
+        <p className="font-bold" role="alert">複習卡片載入失敗，進度沒有受影響。</p>
+        <button
+          type="button"
+          onClick={() => due.refetch()}
+          className="btn-game mt-4 rounded-full bg-[var(--gold)] px-5 py-3 font-black text-[#7a5800]"
+        >
+          🔁 再試一次
+        </button>
+        <button
+          type="button"
+          onClick={exit}
+          className="btn-game ml-2 mt-4 rounded-full bg-[var(--surface)] px-5 py-3 font-bold shadow-sm"
+        >
+          回冒險路線
+        </button>
+      </div>
+    );
+  }
+
+  if (queue == null) {
     return (
       <div className="px-4 pb-16 pt-10 text-center">
         <p className="anim-float text-6xl" aria-hidden>📖</p>
@@ -3799,7 +3887,7 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
       <p className="mt-3 text-sm font-bold text-[var(--dim)]">
         還剩 {remaining} 張卡片 ·{" "}
         {current.reverse ? "看中文想英文，翻面確認" : "看單字想意思，翻面確認"}
-        {due.data && due.data.items.length < 3 ? "（單字本還沒有到期單字，先複習路線單字）" : ""}
+        {due.data && due.data.items.length < 3 ? "（到期的單字不多，再加上你學過的單字）" : ""}
       </p>
       <button
         type="button"
@@ -3880,7 +3968,14 @@ export function ReviewStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
 
 // ---------------- placement test ----------------
 
-export function PlacementTest({ onDone }: { onDone: () => void }) {
+export function PlacementTest({
+  onDone,
+  onCancel,
+}: {
+  onDone: () => void;
+  /** Set on a retake: leave without changing the saved level. */
+  onCancel?: () => void;
+}) {
   const [quiet] = useQuietMode();
   const queryClient = useQueryClient();
   interface PlacementSnap {
@@ -3961,6 +4056,19 @@ export function PlacementTest({ onDone }: { onDone: () => void }) {
     }
   }
 
+  const cancelButton = onCancel && (
+    <button
+      type="button"
+      onClick={() => {
+        clearSnapshot("placement");
+        onCancel();
+      }}
+      className="mx-auto mt-2 block w-full max-w-xs rounded-full py-3 font-bold text-[var(--dim)]"
+    >
+      不測了，保留原本的程度
+    </button>
+  );
+
   if (phase === "intro") {
     return (
       <div className="px-4 pb-16 pt-10 text-center">
@@ -3984,6 +4092,7 @@ export function PlacementTest({ onDone }: { onDone: () => void }) {
           >
             ▶ 開始測驗
           </button>
+          {cancelButton}
         </StickyFooter>
       </div>
     );
@@ -4138,13 +4247,14 @@ export function PlacementTest({ onDone }: { onDone: () => void }) {
             🤷 不會，跳過測驗
           </button>
         </div>
+        {cancelButton}
       </div>
     </div>
   );
 }
 
 /** Tap word blocks to build the English sentence (Duolingo-style, original). */
-function BuildSentence({
+export function BuildSentence({
   words,
   answer,
   disabled,
@@ -4431,6 +4541,13 @@ function BuildSentence({
 
 // ---------------- sentence stage ----------------
 
+/** Fill-in-the-blank: other words that also fit where the key word goes. */
+const ALSO_CORRECT: Record<string, string[]> = {
+  want: ["like"],
+  like: ["want"],
+  yet: ["already"],
+};
+
 export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedByStars = false }: StagePlayerProps) {
   const game = useGame();
   const tier = game.data?.placementTier ?? 1;
@@ -4507,16 +4624,26 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
         return { item, kind, options: blocks, answer: item.en };
       }
       if (kind === "blank" && item.blankWord) {
+        // Words that would also be right in the blank are not distractors.
+        const alsoRight = ALSO_CORRECT[item.blankWord] ?? [];
         const others = Array.from(
           new Set(
             items
               .map((x) => x.blankWord)
-              .filter((w): w is string => w != null && w !== item.blankWord),
+              .filter(
+                (w): w is string =>
+                  w != null && w !== item.blankWord && !alsoRight.includes(w),
+              ),
           ),
         );
         const fallback = [
           "is", "are", "go", "eat", "want", "like", "already", "yet",
-        ].filter((w) => w !== item.blankWord && !others.includes(w));
+        ].filter(
+          (w) =>
+            w !== item.blankWord &&
+            !others.includes(w) &&
+            !alsoRight.includes(w),
+        );
         return {
           item,
           kind,
@@ -4773,7 +4900,11 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
       <LearnCards
         cards={keyWords.map((word) => ({
           en: word,
-          zh: WORD_GLOSS[word.toLowerCase()] ?? word,
+          zh:
+            wordMeaning(
+              word,
+              items.find((item) => item.blankWord === word)?.en,
+            ) ?? "",
           noteZh: items.find((item) => item.blankWord === word)?.noteZh,
         }))}
         title="先認識句子裡的新單詞"
@@ -5008,7 +5139,10 @@ export function LearnCards({
       const t = setTimeout(() => speak(card.en, 0.85), 350);
       return () => clearTimeout(t);
     }
-  }, [index, card]);
+    // Keyed by the word, not the object: parents rebuild the card list on
+    // every render, which replayed the audio and dropped "唸對了".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, card?.en]);
 
   if (!card) return null;
   const last = index + 1 >= cards.length;
@@ -5140,9 +5274,10 @@ export function TappableSentence({
             onClick={() => {
               onLookup?.();
               speak(clean, 0.85);
+              const meaning = wordMeaning(clean, text);
               setGloss(
-                WORD_GLOSS[clean]
-                  ? `${clean} = ${WORD_GLOSS[clean]}`
+                meaning
+                  ? `${clean} = ${meaning}`
                   : `${clean}：先記住整句的意思就好`,
               );
             }}

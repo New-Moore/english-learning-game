@@ -124,6 +124,18 @@ const THEMES = [
   "Family and Home 家人與家庭",
   "Exercise and Sports 運動",
   "Feelings and Opinions 感受與意見",
+  "Amazing Animals 驚奇的動物",
+  "Our Solar System 太陽系",
+  "Food Around the World 世界各地的食物",
+  "Great Inventions 改變生活的發明",
+  "The Human Body 人體的奧祕",
+  "Oceans and Islands 海洋與島嶼",
+  "Festivals Around the World 世界節慶",
+  "Taiwan for Visitors 向外國朋友介紹台灣",
+  "Famous Buildings 有名的建築",
+  "Caring for the Earth 愛護地球",
+  "Where Words Come From 英文單字的由來",
+  "Sports Stories 運動的故事",
 ];
 
 async function logPractice(ctx: Ctx, kind: string) {
@@ -207,6 +219,7 @@ const DAILY_CAPS: Record<string, number> = {
   travel: 15,
   level_replay: 20,
   wordgame: 30,
+  reading: 15,
 };
 
 /**
@@ -288,6 +301,15 @@ const ACHIEVEMENT_IDS = [
   "vocab_10",
   "streak_3",
   "streak_7",
+  "levels_30",
+  "levels_60",
+  "levels_100",
+  "words_50",
+  "words_150",
+  "words_300",
+  "streak_30",
+  "streak_100",
+  "xp_5000",
 ] as const;
 
 async function checkAchievements(ctx: Ctx): Promise<string[]> {
@@ -295,8 +317,14 @@ async function checkAchievements(ctx: Ctx): Promise<string[]> {
   const player = await ensurePlayer(ctx);
   const levels = await db.select().from(schema.levelResults);
   // Only stages actually played to the end count (not old placement skips).
-  const cleared = levels.filter((l) => l.stars >= 1 && l.completions >= 1);
+  const cleared = levels.filter(
+    (l) =>
+      l.stars >= 1 && l.completions >= 1 && l.levelId !== "practice-review",
+  );
   const vocabRows = await db.select({ id: schema.vocab.id }).from(schema.vocab);
+  const learnedRows = await db
+    .select({ id: schema.learnedWords.id })
+    .from(schema.learnedWords);
   const streak = await computeStreak(ctx);
   const earned: Record<string, boolean> = {
     first_clear: cleared.length >= 1,
@@ -315,6 +343,15 @@ async function checkAchievements(ctx: Ctx): Promise<string[]> {
     vocab_10: vocabRows.length >= 10,
     streak_3: streak >= 3,
     streak_7: streak >= 7,
+    levels_30: cleared.length >= 30,
+    levels_60: cleared.length >= 60,
+    levels_100: cleared.length >= 100,
+    words_50: learnedRows.length >= 50,
+    words_150: learnedRows.length >= 150,
+    words_300: learnedRows.length >= 300,
+    streak_30: streak >= 30,
+    streak_100: streak >= 100,
+    xp_5000: player.xp >= 5000,
   };
   const existing = await db.select().from(schema.achievements);
   const have = new Set(existing.map((a) => a.id));
@@ -344,8 +381,23 @@ async function questStates(ctx: Ctx): Promise<QuestDef[]> {
     .where(eq(schema.xpEvents.date, today));
   const countKind = (kind: string) =>
     events.filter((e) => e.kind === kind).length;
-  const stagesCleared = countKind("level") + countKind("level_replay");
-  return [
+  const stagesCleared =
+    countKind("level") + countKind("level_improved") + countKind("level_replay");
+  // Only offer quests the player can actually do today: a quest whose stage
+  // type is still locked (the first travel stage is number 18) can't be done.
+  const results = await db.select().from(schema.levelResults);
+  const reached = (stageId: string, previousId: string) =>
+    results.some(
+      (r) =>
+        r.completions >= 1 &&
+        (r.levelId === stageId || (r.levelId === previousId && r.stars >= 3)),
+    );
+  const available: Record<string, boolean> = {
+    listening: reached("listen-basic", "want"),
+    chat: reached("chat-coffee", "listen-basic"),
+    travel: reached("travel-emergency", "health"),
+  };
+  const quests: QuestDef[] = [
     {
       id: "level",
       progress: Math.min(1, stagesCleared),
@@ -360,8 +412,8 @@ async function questStates(ctx: Ctx): Promise<QuestDef[]> {
     },
     {
       id: "chat",
-      progress: Math.min(3, countKind("chat")),
-      target: 3,
+      progress: Math.min(1, countKind("chat")),
+      target: 1,
       rewardXp: 18,
     },
     {
@@ -377,6 +429,12 @@ async function questStates(ctx: Ctx): Promise<QuestDef[]> {
       rewardXp: 18,
     },
     {
+      id: "reading",
+      progress: Math.min(1, countKind("reading")),
+      target: 1,
+      rewardXp: 10,
+    },
+    {
       id: "xp",
       progress: Math.min(
         60,
@@ -386,6 +444,7 @@ async function questStates(ctx: Ctx): Promise<QuestDef[]> {
       rewardXp: 25,
     },
   ];
+  return quests.filter((q) => available[q.id] !== false);
 }
 
 /**
@@ -617,7 +676,7 @@ export const Actions = {
             : "") +
           `Requirements: themeEn is a short English title, themeZh its Traditional Chinese translation. introZh: 1-2 sentences in Traditional Chinese introducing today's focus. ` +
           `vocab: exactly 5 useful words or short phrases for this theme, each with IPA phonetic, part of speech, Traditional Chinese meaning, a natural example sentence and its Traditional Chinese translation. ` +
-          `sentences: exactly 3 natural spoken sentences for listening and shadowing practice on this theme, each with Traditional Chinese translation. ` +
+          `sentences: exactly 4 short sentences that read in order as one mini article teaching the learner one interesting, specific thing about this theme. Only use widely known, well-established facts; never invent numbers, names, quotes or recent news. Each has a Traditional Chinese translation. ` +
           `quiz: exactly 4 multiple-choice questions testing today's vocab and sentences; each has 4 options, the correct answerIndex, and a brief Traditional Chinese explanation. ` +
           `conversationPromptEn: an opening line a conversation partner would say to start a role-play on this theme; conversationPromptZh: Traditional Chinese hint telling the learner what to try to say. ` +
           `tipZh: one practical Traditional Chinese tip about pronunciation, usage, or a common mistake Taiwanese learners make on this theme.`,
@@ -881,7 +940,7 @@ export const Actions = {
         .join("\n");
       const out = await ctx.inference.complete(
         `You are a friendly English conversation partner role-playing this scenario: ${args.scenarioEn} (${args.scenarioZh}). ` +
-          `The learner is a Taiwanese adult at CEFR B1. Stay in character, keep replies natural and short (1-3 sentences), and end with a question or prompt that keeps the conversation going. ` +
+          `The learner is a Taiwanese adult at CEFR A1 moving toward A2. Use very common words and short sentences. Stay in character, keep replies natural and short (1-3 sentences), and end with a question or prompt that keeps the conversation going. ` +
           `Conversation so far:\n${transcript || "(just starting)"}\nLearner just said: "${args.message}"\n` +
           `Produce: replyEn (your in-character reply), replyZh (its Traditional Chinese translation), ` +
           `correctionEn (a corrected, more natural version of the learner's sentence; if it was already natural, repeat it unchanged), ` +
@@ -903,12 +962,16 @@ export const Actions = {
           timeout_secs: 90,
         },
       );
-      const granted = await award(
-        ctx,
-        args.turnKey ? `chat:${args.turnKey}` : `chat:${Date.now()}`,
-        "chat",
-        5,
-      );
+      // Gibberish or off-topic text earns nothing and doesn't count as a
+      // completed conversation for the daily quest.
+      const granted = out.goalMet
+        ? await award(
+            ctx,
+            args.turnKey ? `chat:${args.turnKey}` : `chat:${Date.now()}`,
+            "chat",
+            5,
+          )
+        : { xp: 0 };
       ctx.invalidateQueries();
       return { ...out, xpAwarded: granted.xp };
     },
@@ -949,12 +1012,16 @@ export const Actions = {
     description:
       "Awards XP for a small in-game action (listening answered correctly, travel phrase listened to); each eventKey counts once and daily caps apply.",
     request: z.object({
-      kind: z.enum(["listening", "travel", "wordgame"]),
+      kind: z.enum(["listening", "travel", "wordgame", "reading"]),
       eventKey: z.string().min(1).max(160),
     }),
     response: z.object({ xpAwarded: z.number() }),
     async handler(ctx, args) {
-      const xp = args.kind === "listening" ? 10 : args.kind === "wordgame" ? 15 : 3;
+      const xp = { listening: 10, wordgame: 15, reading: 5, travel: 3 }[args.kind];
+      // Finishing any practice keeps the streak, not only route stages.
+      if (args.kind === "reading" || args.kind === "wordgame") {
+        await logPractice(ctx, args.kind);
+      }
       const granted = await award(
         ctx,
         `${args.kind}:${taipeiToday()}:${args.eventKey}`,
@@ -1035,13 +1102,14 @@ export const Actions = {
           };
         }
       }
-      const ratio = args.score / args.total;
+      const score = Math.min(args.score, args.total);
+      const ratio = score / args.total;
       // Finishing always clears the stage (at least 1 star): no getting
       // stuck. Three stars unlocks the next stage, so it must be reachable
       // without perfection: at most one first-try miss (and at least 70%
       // correct, so tiny stages can't three-star on a near-blank run).
       // Two stars at 60%+, otherwise one star.
-      const misses = args.total - args.score;
+      const misses = args.total - score;
       const stars =
         misses <= 1 && ratio >= 0.7 ? 3 : ratio >= 0.6 ? 2 : 1;
       const [existing] = await db
@@ -1059,7 +1127,7 @@ export const Actions = {
       const bestScore =
         existing && existing.bestScore / Math.max(1, existing.bestTotal) >= ratio
           ? existing.bestScore
-          : args.score;
+          : score;
       const bestTotal =
         existing && existing.bestScore / Math.max(1, existing.bestTotal) >= ratio
           ? existing.bestTotal
@@ -1091,7 +1159,7 @@ export const Actions = {
       let xp = 0;
       if (stars >= 1 && firstClear) {
         xp =
-          args.score * 10 +
+          score * 10 +
           stars * 10 +
           args.maxCombo * 2 +
           (args.isBoss ? 40 : 0) +
@@ -1110,7 +1178,9 @@ export const Actions = {
         args.attemptKey
           ? `level-attempt:${args.attemptKey}`
           : `level:${args.levelId}:${completions}:${Date.now()}`,
-        firstClear && stars >= 1 ? "level" : "level_replay",
+        // Raising the best stars is rewarded in full; only repeat plays share
+        // the daily replay cap.
+        firstClear ? "level" : improved ? "level_improved" : "level_replay",
         xp,
       );
       await checkAchievements(ctx);
@@ -1328,14 +1398,38 @@ export const Actions = {
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const existing = await db
-        .select({ wordKey: schema.learnedWords.wordKey })
+        .select({
+          wordKey: schema.learnedWords.wordKey,
+          meaningZh: schema.learnedWords.meaningZh,
+        })
         .from(schema.learnedWords);
       const have = new Set(existing.map((r) => r.wordKey));
+      // Rows saved with the English word as its own "meaning" (a bug in the
+      // generated units) get the real meaning when it is sent again.
+      const broken = new Set(
+        existing
+          .filter((r) => !r.meaningZh || r.meaningZh.toLowerCase() === r.wordKey)
+          .map((r) => r.wordKey),
+      );
       let added = 0;
+      let repaired = 0;
       for (const w of args.words) {
         // Single words only: phrases/sentences are not vocabulary count.
         if (/\s/.test(w.word.trim())) continue;
         const wordKey = w.word.trim().toLowerCase();
+        if (
+          broken.has(wordKey) &&
+          w.meaningZh &&
+          w.meaningZh.toLowerCase() !== wordKey
+        ) {
+          broken.delete(wordKey);
+          await db
+            .update(schema.learnedWords)
+            .set({ meaningZh: w.meaningZh, updatedAt: new Date() })
+            .where(eq(schema.learnedWords.wordKey, wordKey));
+          repaired++;
+          continue;
+        }
         if (!wordKey || have.has(wordKey)) continue;
         have.add(wordKey);
         await db.insert(schema.learnedWords).values({
@@ -1346,7 +1440,7 @@ export const Actions = {
         });
         added++;
       }
-      if (added > 0) ctx.invalidateQueries();
+      if (added > 0 || repaired > 0) ctx.invalidateQueries();
       return { ok: true, added, total: have.size };
     },
   }),
@@ -1446,7 +1540,15 @@ export const Actions = {
     description:
       "Daily quest rewards are credited automatically when a quest completes; this remains only as a no-op fallback for older clients and never double-pays.",
     request: z.object({
-      questId: z.enum(["level", "level3", "chat", "listening", "travel", "xp"]),
+      questId: z.enum([
+        "level",
+        "level3",
+        "chat",
+        "listening",
+        "travel",
+        "reading",
+        "xp",
+      ]),
     }),
     response: z.object({
       ok: z.boolean(),
