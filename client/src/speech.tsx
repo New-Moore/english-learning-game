@@ -1272,10 +1272,13 @@ export function SpeakingPractice({
   target,
   tone = "card",
   onPass,
+  onRetry,
 }: {
   target: string;
   tone?: "card" | "feedback";
   onPass?: () => void;
+  /** Practising again (mic or slow demo): cancels a pending auto-advance. */
+  onRetry?: () => void;
 }) {
   const [quiet] = useQuietMode();
   const [result, setResult] = useState<PronunciationResult | null>(null);
@@ -1341,6 +1344,7 @@ export function SpeakingPractice({
   }
 
   function beginSpeaking() {
+    onRetry?.();
     setInterim("");
     setResult(null);
     setDemoHint(false);
@@ -1356,6 +1360,7 @@ export function SpeakingPractice({
   }
 
   function playSlowDemo() {
+    onRetry?.();
     if (recognition.listening) recognition.stop();
     recognition.clearError();
     speak(target, 0.55);
