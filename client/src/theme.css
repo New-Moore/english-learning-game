@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  /* Compact, system-app-like type scale: one question plus its continue
+     button should fit a phone screen without scrolling. */
+  --text-xs: 11px;
+  --text-xs--line-height: 15px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 15px;
+  --text-base--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 23px;
+  --text-xl: 18px;
+  --text-xl--line-height: 25px;
+  --text-2xl: 20px;
+  --text-2xl--line-height: 27px;
+  --text-3xl: 23px;
+  --text-3xl--line-height: 30px;
+  --text-4xl: 27px;
+  --text-4xl--line-height: 34px;
+  --text-5xl: 32px;
+  --text-5xl--line-height: 38px;
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --surface-alt: #e9eff7;
+  --text: #16283f;
+  --dim: #5b6f86;
+  --border: #d7e1ee;
+  --accent: #e8502f;
+  --on-accent: #ffffff;
+  --teal: #0e9594;
+  --green: #58cc02;
+  --green-dark: #46a302;
+  --gold: #ffc800;
+  --gold-dark: #e0a800;
+  --purple: #ce82ff;
+  --blue: #1cb0f6;
+  --ink: #16283f;
+  --on-ink: #f4f7fb;
+  --radius: 16px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-alt);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1622;
+    --surface: #16233a;
+    --surface-alt: #1e2f4a;
+    --text: #eaf1f9;
+    --dim: #9db1c7;
+    --border: #2a3d5c;
+    --accent: #ff7a5c;
+    --on-accent: #2a1208;
+    --teal: #2dd4bf;
+    --green: #58cc02;
+    --green-dark: #46a302;
+    --gold: #ffc800;
+    --gold-dark: #e0a800;
+    --purple: #ce82ff;
+    --blue: #1cb0f6;
+    --ink: #eaf1f9;
+    --on-ink: #0d1622;
+  }
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+    "PingFang TC", "Microsoft JhengHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* English uses the same system font as everything else (no display serif),
+   so it matches the phone's own UI text size and feel. */
+.font-en {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+    "PingFang TC", "Microsoft JhengHei", sans-serif;
+  letter-spacing: 0.01em;
+}
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.25rem;
+  }
+}
+
+/* ---- game animations ---- */
+@keyframes pop-in {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-7px); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes shake-x {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+@keyframes xp-rise {
+  0% { transform: translateY(10px) scale(0.8); opacity: 0; }
+  18% { transform: translateY(0) scale(1.1); opacity: 1; }
+  30% { transform: translateY(-4px) scale(1); }
+  100% { transform: translateY(-34px) scale(1); opacity: 0; }
+}
+@keyframes confetti-fall {
+  0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(70vh) rotate(720deg); opacity: 0; }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0.55), 0 6px 0 rgba(0,0,0,0.18); }
+  70% { box-shadow: 0 0 0 16px rgba(88, 204, 2, 0), 0 6px 0 rgba(0,0,0,0.18); }
+  100% { box-shadow: 0 0 0 0 rgba(88, 204, 2, 0), 0 6px 0 rgba(0,0,0,0.18); }
+}
+@keyframes bounce-soft {
+  0%, 100% { transform: translateY(0) scale(1.06); }
+  50% { transform: translateY(-9px) scale(1.1); }
+}
+@keyframes damage-pop {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  25% { transform: translateY(-14px) scale(1.25); opacity: 1; }
+  100% { transform: translateY(-44px) scale(1); opacity: 0; }
+}
+/* backwards, not both: retaining the final transform would make this
+   element a containing block and break position:fixed descendants
+   (the sticky footer / drag chip inside animated question cards). */
+.anim-pop { animation: pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.anim-float { animation: float-y 2.2s ease-in-out infinite; }
+.anim-wiggle { animation: wiggle 0.5s ease-in-out infinite; }
+.anim-shake { animation: shake-x 0.45s ease-in-out; }
+.anim-xp-rise { animation: xp-rise 1.6s ease-out both; }
+.anim-pulse-ring { animation: pulse-ring 1.6s ease-out infinite; }
+.anim-damage { animation: damage-pop 0.9s ease-out both; }
+/* the next stage on the map: bigger, gently bouncing, with a pulsing ring */
+.anim-current-node {
+  animation:
+    bounce-soft 1.15s ease-in-out infinite,
+    pulse-ring 1.6s ease-out infinite;
+}
+
+/* chunky game button: solid bottom edge that compresses on press */
+.btn-game {
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.22);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.15s ease;
+}
+.btn-game:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.22);
+}
+.btn-game:disabled { filter: grayscale(0.4); opacity: 0.55; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-pop, .anim-float, .anim-wiggle, .anim-shake,
+  .anim-xp-rise, .anim-pulse-ring, .anim-damage, .anim-current-node, .confetti-piece {
+    animation: none !important;
+    opacity: 0;
+  }
+}
