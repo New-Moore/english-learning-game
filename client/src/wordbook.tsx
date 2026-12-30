@@ -10,6 +10,7 @@ import {
   playSound,
   recordMistake,
   showReward,
+  useAutoAdvance,
 } from "./game";
 import { SpeakButtons, useQuietMode } from "./speech";
 import { StickyFooter } from "./footer";
@@ -280,6 +281,12 @@ function MistakePractice({
       .catch(() => {});
   }
 
+  // First-try correct: brief feedback, then straight back to the list.
+  // A wrong pick first keeps the button so the explanation can be read.
+  useAutoAdvance(picked != null && wrongPicks.length === 0, () =>
+    onDone(true),
+  );
+
   return (
     <div className="px-4 pb-16 pt-2">
       <BackBar title="📕 錯題練習" onExit={onExit} />
@@ -391,15 +398,17 @@ function MistakePractice({
               <p className="mt-2 text-sm leading-relaxed">✅ {item.detailZh}</p>
             )}
           </div>
-          <StickyFooter scrollIntoView>
-            <button
-              type="button"
-              onClick={() => onDone(wrongPicks.length === 0)}
-              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-            >
-              回錯題集 →
-            </button>
-          </StickyFooter>
+          {wrongPicks.length > 0 && (
+            <StickyFooter scrollIntoView>
+              <button
+                type="button"
+                onClick={() => onDone(wrongPicks.length === 0)}
+                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+              >
+                回錯題集 →
+              </button>
+            </StickyFooter>
+          )}
         </>
       )}
     </div>
@@ -831,6 +840,11 @@ function MeaningGame({
     setWrongPicks([]);
   }
 
+  // First-try correct: brief feedback (example sentence), then straight
+  // to the next question — or the result screen on the last one. A wrong
+  // pick first keeps the continue button.
+  useAutoAdvance(picked != null && wrongPicks.length === 0 && !done, next);
+
   if (done) {
     return (
       <GameResult
@@ -921,15 +935,17 @@ function MeaningGame({
               </>
             )}
           </div>
-          <StickyFooter scrollIntoView>
-            <button
-              type="button"
-              onClick={next}
-              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-            >
-              {index + 1 >= questions.length ? "看結果 🎁" : "繼續 →"}
-            </button>
-          </StickyFooter>
+          {wrongPicks.length > 0 && (
+            <StickyFooter scrollIntoView>
+              <button
+                type="button"
+                onClick={next}
+                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+              >
+                {index + 1 >= questions.length ? "看結果 🎁" : "繼續 →"}
+              </button>
+            </StickyFooter>
+          )}
         </>
       )}
     </section>

@@ -41,7 +41,7 @@ import {
   stageBestStars,
   recordMistake,
   routeStages,
-  playSound, useGame
+  playSound, useAutoAdvance, useGame
 } from "./game";
 import { ChatStage } from "./practice";
 import { MistakesPage, WordBookPage, WordGamePage } from "./wordbook";
@@ -91,11 +91,14 @@ export function App() {
   const game = useGame();
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-screen overflow-x-clip bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <Hud game={game.data} />
       <RewardToast />
-      <main className="mx-auto w-full max-w-2xl overflow-x-clip pb-24">
+      {/* No overflow clip on main: on short tab pages main ends above the
+          fixed bottom tab bar, which then reads as clipped/unreachable.
+          The outer full-height div carries the horizontal clip instead. */}
+      <main className="mx-auto w-full max-w-2xl pb-24">
         <AdventureView
           home={home.data}
           loading={home.isPending}
@@ -872,6 +875,14 @@ function LessonPlayer({
     setWrongPicks([]);
   }
 
+  // First-try correct: brief feedback, then straight to the next question
+  // (or the result screen). A wrong pick first keeps the continue button
+  // so the explanation can be read.
+  useAutoAdvance(
+    step === "quiz" && picked != null && wrongPicks.length === 0,
+    continueQuiz,
+  );
+
   return (
     <div className="px-4 pb-16 pt-2">
       <div className="flex items-center gap-2">
@@ -1035,15 +1046,17 @@ function LessonPlayer({
                 <MascotSay mood="cheer" size={46} text="答對了！就是這樣 🎉" />
                 <p className="mt-2 text-sm leading-relaxed">✅ {q.explanationZh}</p>
               </div>
-              <StickyFooter scrollIntoView>
-                <button
-                  type="button"
-                  onClick={continueQuiz}
-                  className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-                >
-                  {qPos + 1 >= queue.length ? "看結果 🎁" : "繼續 →"}
-                </button>
-              </StickyFooter>
+              {wrongPicks.length > 0 && (
+                <StickyFooter scrollIntoView>
+                  <button
+                    type="button"
+                    onClick={continueQuiz}
+                    className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+                  >
+                    {qPos + 1 >= queue.length ? "看結果 🎁" : "繼續 →"}
+                  </button>
+                </StickyFooter>
+              )}
             </>
           )}
         </section>

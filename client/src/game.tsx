@@ -79,6 +79,27 @@ export function useGame() {
   return useQuery({ queryKey: ["game"], queryFn: () => api.getGame({}) });
 }
 
+/**
+ * 選對了就直接繼續：答對回饋短暫顯示後自動進下一題，不用再點「繼續」。
+ * Only for a first-try correct pick — after a wrong pick the continue
+ * button stays so the player can read the answer and explanation first.
+ * The advance callback is read through a ref so re-renders (combo, reward
+ * toasts) never restart the timer, and leaving the screen cancels it.
+ */
+export function useAutoAdvance(
+  active: boolean,
+  advance: () => void,
+  delayMs = 900,
+) {
+  const advanceRef = useRef(advance);
+  advanceRef.current = advance;
+  useEffect(() => {
+    if (!active) return;
+    const t = setTimeout(() => advanceRef.current(), delayMs);
+    return () => clearTimeout(t);
+  }, [active, delayMs]);
+}
+
 // ---------------- sound effects ----------------
 
 let audioCtx: AudioContext | null = null;
@@ -1278,6 +1299,7 @@ export function ResultPanel({
   result,
   settleFailed = false,
   onRetrySettle,
+  detail,
   children,
 }: {
   emoji: string;
@@ -1287,13 +1309,22 @@ export function ResultPanel({
   result: LevelResult | null;
   settleFailed?: boolean;
   onRetrySettle?: () => void;
+  /**
+   * Extra result content (e.g. the chat stage's 你說的／對方回你 cards).
+   * Rendered in normal flow, with the buttons flowing after it — never
+   * inside the fixed footer: tall content in there grows upward and
+   * covers the title/subtitle/stars, and a fixed footer over tall
+   * content half-covers its last lines. Children are buttons only.
+   */
+  detail?: ReactNode;
   children: ReactNode;
 }) {
+  const compact = detail != null;
   return (
-    <div className="px-4 pb-16 pt-8 text-center">
+    <div className={`px-4 pb-16 text-center ${compact ? "pt-4" : "pt-8"}`}>
       {stars >= 2 && <Confetti />}
       <div className="anim-pop relative mx-auto w-fit">
-        <Mascot mood="proud" size={112} />
+        <Mascot mood="proud" size={compact ? 72 : 112} />
         <span
           className="absolute -right-4 bottom-1 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface)] text-2xl shadow-md"
           aria-hidden
@@ -1305,8 +1336,13 @@ export function ResultPanel({
         芽芽：過關了，獎勵已經自動入帳 🎁
       </p>
       <h2 className="mt-2 text-3xl font-black">{title}</h2>
-      <p className="mt-1 text-sm text-[var(--dim)]">{subtitle}</p>
-      <div className="mt-4 flex justify-center gap-1.5" aria-label={`${stars} 顆星`}>
+      <p className="mx-auto mt-1 max-w-md text-sm leading-relaxed text-[var(--dim)]">
+        {subtitle}
+      </p>
+      <div
+        className={`${compact ? "mt-2" : "mt-4"} flex justify-center gap-1.5`}
+        aria-label={`${stars} 顆星`}
+      >
         {[0, 1, 2].map((i) => (
           <span
             key={i}
@@ -1314,7 +1350,7 @@ export function ResultPanel({
             style={{ animationDelay: `${0.25 + i * 0.3}s` }}
           >
             <Star
-              size={i === 1 ? 56 : 44}
+              size={compact ? (i === 1 ? 44 : 36) : i === 1 ? 56 : 44}
               className={
                 i < stars
                   ? "fill-[var(--gold)] text-[var(--gold-dark)]"
@@ -1325,7 +1361,7 @@ export function ResultPanel({
         ))}
       </div>
       {result ? (
-        <div className="anim-pop mx-auto mt-5 flex max-w-xs items-center justify-center gap-3" style={{ animationDelay: "0.9s" }}>
+        <div className={`anim-pop mx-auto ${compact ? "mt-3" : "mt-5"} flex max-w-xs items-center justify-center gap-3`} style={{ animationDelay: "0.9s" }}>
           <span className="flex items-center gap-1.5 rounded-2xl bg-[var(--surface)] px-4 py-2.5 text-lg font-black text-[var(--gold-dark)] shadow-sm">
             <Zap size={20} /> +{result.xpAwarded} XP
           </span>
@@ -1360,9 +1396,21 @@ export function ResultPanel({
           ))}
         </div>
       )}
-      <StickyFooter spacerClassName="h-60">
-        <div className="mx-auto flex max-w-xs flex-col gap-3">{children}</div>
-      </StickyFooter>
+      {detail != null ? (
+        <>
+          <div className="mt-4">{detail}</div>
+          {/* With detail cards the screen is tall: buttons flow after the
+              cards instead of fixing to the bottom, so no fixed element
+              can ever cover a line of the cards. */}
+          <div className="mx-auto mt-4 flex max-w-xs flex-col gap-3">
+            {children}
+          </div>
+        </>
+      ) : (
+        <StickyFooter spacerClassName="h-72">
+          <div className="mx-auto flex max-w-xs flex-col gap-3">{children}</div>
+        </StickyFooter>
+      )}
     </div>
   );
 }
@@ -1607,6 +1655,13 @@ export function LevelPlayer({
     setSelected(null);
     setWrongPicks(new Set());
   }
+
+  // First-try correct: brief feedback, then straight to the next question
+  // (or the result screen). A wrong pick first keeps the continue button.
+  useAutoAdvance(
+    phase === "play" && selected != null && wrongPicks.size === 0,
+    continueNext,
+  );
 
   if (phase === "learn") {
     return (
@@ -1877,15 +1932,17 @@ export function LevelPlayer({
             <SpeakButtons text={question.word.example} small />
           </div>
         </div>
-        <StickyFooter scrollIntoView>
-          <button
-            type="button"
-            onClick={continueNext}
-            className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-          >
-            {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
-          </button>
-        </StickyFooter>
+        {wrongPicks.size > 0 && (
+          <StickyFooter scrollIntoView>
+            <button
+              type="button"
+              onClick={continueNext}
+              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+            >
+              {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
+            </button>
+          </StickyFooter>
+        )}
         </>
       )}
     </div>
@@ -2692,7 +2749,7 @@ export function NextButtons({
 }
 
 /** Quiet-mode shadowing: tap the shuffled words back into the sentence. */
-function QuietShadow({ en }: { en: string }) {
+function QuietShadow({ en, onDone }: { en: string; onDone?: () => void }) {
   const words = useMemo(() => en.split(/\s+/).filter(Boolean), [en]);
   const persistKey = `quiet-shadow:${en}`;
   const [restored] = useState(() =>
@@ -2711,6 +2768,13 @@ function QuietShadow({ en }: { en: string }) {
   const done = picked.length === words.length;
 
   useWriteSnapshot(persistKey, { order, picked });
+
+  // Sentence rebuilt: let the stage move on by itself, no continue tap.
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  useEffect(() => {
+    if (done) onDoneRef.current?.();
+  }, [done]);
 
   function tap(idx: number) {
     if (done || picked.includes(idx)) return;
@@ -2871,6 +2935,9 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   );
   const complete = useCompleteLevel();
   const finishedRef = useRef(false);
+  // Speaking passed / quiet sentence rebuilt: move on without a continue tap.
+  const [speakingPassed, setSpeakingPassed] = useState(false);
+  const [shadowDone, setShadowDone] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<ListenQuestion[]>(() =>
     (restored?.reviewQueue ?? []).map((q) => ({
       ...q,
@@ -2920,6 +2987,8 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setReviewQueue([]);
     setResult(null);
     setFinishedAt(undefined);
+    setSpeakingPassed(false);
+    setShadowDone(false);
     finishedRef.current = false;
   }
 
@@ -3019,7 +3088,18 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setIndex((i) => i + 1);
     setSelected(null);
     setWrongPicks(new Set());
+    setSpeakingPassed(false);
+    setShadowDone(false);
   }
+
+  // The pick leads into speaking practice (or quiet sentence rebuilding),
+  // so the continue button stays as the skip path; passing the speaking
+  // check or finishing the rebuild moves on by itself.
+  useAutoAdvance(
+    phase === "play" && selected != null && (speakingPassed || shadowDone),
+    continueNext,
+    speakingPassed ? 1400 : 900,
+  );
 
   if (phase === "learn") {
     return (
@@ -3159,12 +3239,17 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
         <>
           {quiet ? (
             <div className="mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]">
-              <QuietShadow key={`${index}-${question.phrase.en}`} en={question.phrase.en} />
+              <QuietShadow
+                key={`${index}-${question.phrase.en}`}
+                en={question.phrase.en}
+                onDone={() => setShadowDone(true)}
+              />
             </div>
           ) : (
             <SpeakingPractice
               key={`${index}-${question.phrase.en}`}
               target={question.phrase.en}
+              onPass={() => setSpeakingPassed(true)}
             />
           )}
           <div
@@ -3314,6 +3399,8 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
   );
   const complete = useCompleteLevel();
   const finishedRef = useRef(false);
+  // Speaking passed: move on without a continue tap.
+  const [speakingPassed, setSpeakingPassed] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<TravelQuestion[]>(() =>
     (restored?.reviewQueue ?? []).map((q) => ({
       ...q,
@@ -3357,6 +3444,7 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setScore(0);
     setResult(null);
     setFinishedAt(undefined);
+    setSpeakingPassed(false);
     finishedRef.current = false;
   }
 
@@ -3470,7 +3558,18 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setIndex((i) => i + 1);
     setSelected(null);
     setWrongPicks(new Set());
+    setSpeakingPassed(false);
   }
+
+  // The pick leads into speaking practice and a save-to-wordbook button,
+  // so the continue button stays as the skip path; passing the speaking
+  // check moves on by itself.
+  useAutoAdvance(
+    phase === "quiz" && selected != null && speakingPassed,
+    continueNext,
+    1400,
+  );
+
   if (phase === "learn") {
     return (
       <LearnCards
@@ -3571,6 +3670,7 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
           <SpeakingPractice
             key={`${index}-${question.phrase.en}`}
             target={question.phrase.en}
+            onPass={() => setSpeakingPassed(true)}
           />
           <div
             className="anim-pop mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
@@ -4550,6 +4650,7 @@ const ALSO_CORRECT: Record<string, string[]> = {
 
 export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedByStars = false }: StagePlayerProps) {
   const game = useGame();
+  const [quiet] = useQuietMode();
   const tier = game.data?.placementTier ?? 1;
   const items =
     stage.sentenceItems ?? SENTENCE_SETS[stage.sentenceSetId ?? ""] ?? [];
@@ -4732,6 +4833,8 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
   );
   const complete = useCompleteLevel();
   const finishedRef = useRef(false);
+  // Speaking passed: move on without a continue tap.
+  const [speakingPassed, setSpeakingPassed] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<SentenceQuestion[]>(
     restored?.reviewQueue ?? [],
   );
@@ -4770,6 +4873,7 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
     setScore(0);
     setResult(null);
     setFinishedAt(undefined);
+    setSpeakingPassed(false);
     finishedRef.current = false;
   }
 
@@ -4886,7 +4990,24 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
     setIndex((i) => i + 1);
     setSelected(null);
     setWrongPicks(new Set());
+    setSpeakingPassed(false);
   }
+
+  // Quiet mode has no speaking step, so a first-try correct pick moves
+  // straight on; otherwise passing the speaking check does. Build-a-
+  // sentence questions and wrong-first picks keep the continue button.
+  const autoAfterPick =
+    phase === "play" &&
+    selected != null &&
+    wrongPicks.size === 0 &&
+    quiet &&
+    question?.kind !== "build";
+  useAutoAdvance(
+    autoAfterPick ||
+      (phase === "play" && selected != null && speakingPassed),
+    continueNext,
+    speakingPassed ? 1400 : 900,
+  );
 
   if (phase === "learn") {
     const keyWords = Array.from(
@@ -5051,10 +5172,13 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
 
       {selected != null && (
         <>
-          <SpeakingPractice
-            key={`${index}-${question.item.en}`}
-            target={question.item.en}
-          />
+          {!autoAfterPick && (
+            <SpeakingPractice
+              key={`${index}-${question.item.en}`}
+              target={question.item.en}
+              onPass={() => setSpeakingPassed(true)}
+            />
+          )}
           <div
             className="anim-pop mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
             role="status"
@@ -5074,15 +5198,17 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
               <SpeakButtons text={question.item.en} small />
             </div>
           </div>
-          <StickyFooter scrollIntoView>
-            <button
-              type="button"
-              onClick={continueNext}
-              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-            >
-              {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
-            </button>
-          </StickyFooter>
+          {!autoAfterPick && (
+            <StickyFooter scrollIntoView>
+              <button
+                type="button"
+                onClick={continueNext}
+                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+              >
+                {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
+              </button>
+            </StickyFooter>
+          )}
         </>
       )}
     </div>

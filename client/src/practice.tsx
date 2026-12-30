@@ -684,9 +684,9 @@ export function ChatStage({ stage, onExit, nextLabel, onNext, nextLockedByStars 
         result={result}
         settleFailed={complete.isError && !result}
         onRetrySettle={() => submitCompletion()}
-      >
-        {finishInfo && (
-          <div className="mx-auto mb-4 max-w-md space-y-2 text-left">
+        detail={
+          finishInfo ? (
+            <div className="mx-auto max-w-md space-y-2 text-left">
             <div className="rounded-2xl bg-[var(--surface)] p-3 shadow-sm">
               <p className="text-xs font-bold text-[var(--dim)]">你說的</p>
               <div className="flex items-start gap-2">
@@ -727,8 +727,10 @@ export function ChatStage({ stage, onExit, nextLabel, onNext, nextLockedByStars 
                 {finishInfo.replyZh}
               </p>
             </div>}
-          </div>
-        )}
+            </div>
+          ) : undefined
+        }
+      >
         <NextButtons
           result={result}
           nextLabel={nextLabel}
