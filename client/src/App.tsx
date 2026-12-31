@@ -41,7 +41,7 @@ import {
   stageBestStars,
   recordMistake,
   routeStages,
-  playSound, AutoNextFooter, useAutoAdvance, useGame
+  playSound, useAutoAdvance, useGame
 } from "./game";
 import { ChatStage } from "./practice";
 import { MistakesPage, WordBookPage, WordGamePage } from "./wordbook";
@@ -1037,7 +1037,7 @@ function LessonPlayer({
               </p>
             )}
           </div>
-          {picked != null && (
+          {picked != null && wrongPicks.length > 0 && (
             <>
               <div
                 className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
@@ -1046,19 +1046,15 @@ function LessonPlayer({
                 <MascotSay mood="cheer" size={46} text="答對了！就是這樣 🎉" />
                 <p className="mt-2 text-sm leading-relaxed">✅ {q.explanationZh}</p>
               </div>
-              {wrongPicks.length > 0 ? (
-                <StickyFooter scrollIntoView>
-                  <button
-                    type="button"
-                    onClick={continueQuiz}
-                    className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-                  >
-                    {qPos + 1 >= queue.length ? "看結果 🎁" : "繼續 →"}
-                  </button>
-                </StickyFooter>
-              ) : (
-                <AutoNextFooter onNext={continueQuiz} />
-              )}
+              <StickyFooter scrollIntoView>
+                <button
+                  type="button"
+                  onClick={continueQuiz}
+                  className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+                >
+                  {qPos + 1 >= queue.length ? "看結果 🎁" : "繼續 →"}
+                </button>
+              </StickyFooter>
             </>
           )}
         </section>

@@ -79,20 +79,17 @@ export function useGame() {
   return useQuery({ queryKey: ["game"], queryFn: () => api.getGame({}) });
 }
 
-/** Long enough to read the example or explanation before moving on. */
-const AUTO_NEXT_MS = 2500;
-/** For feedback that has nothing to read beyond "correct". */
-export const AUTO_NEXT_SHORT_MS = 1000;
-/** After tapping a speaker or a word: time to hear or read it. */
-const AUTO_NEXT_LISTEN_MS = 5000;
+/** Just long enough to see the green check before the next question. */
+const AUTO_NEXT_MS = 700;
+/** After passing a speaking check: time to see which words were heard. */
+const AUTO_NEXT_SPOKEN_MS = 1400;
 
 /**
- * 答對後自動進下一題，不用再點「繼續」；想快一點就點一下畫面。
- * Tapping empty space moves on at once. Tapping a control (speaker, word
- * meaning) means the player is still studying, so the wait starts over.
- * After a wrong first pick, screens show a continue button instead.
- * The advance callback is read through a ref so re-renders (combo, reward
- * toasts) never restart the timer, and leaving the screen cancels it.
+ * 答對就直接下一題：第一次就選對，亮出綠勾後馬上換題，不用再點任何按鈕。
+ * Only after a wrong first pick do screens stop on an explanation with a
+ * continue button. The advance callback is read through a ref so re-renders
+ * (combo, reward toasts) never restart the timer, and leaving the screen
+ * cancels it.
  */
 export function useAutoAdvance(
   active: boolean,
@@ -103,50 +100,9 @@ export function useAutoAdvance(
   advanceRef.current = advance;
   useEffect(() => {
     if (!active) return;
-    const startedAt = performance.now();
-    let finished = false;
-    const go = () => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      advanceRef.current();
-    };
-    let timer = setTimeout(go, delayMs);
-    const onClick = (event: MouseEvent) => {
-      // The tap that picked the answer (or its double tap) is not a skip.
-      if (finished || performance.now() - startedAt < 300) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("button, a, input, textarea, [role='button']")) {
-        clearTimeout(timer);
-        timer = setTimeout(go, AUTO_NEXT_LISTEN_MS);
-        return;
-      }
-      go();
-    };
-    // Capture phase: speaker buttons stop their clicks from bubbling.
-    document.addEventListener("click", onClick, true);
-    return () => {
-      finished = true;
-      clearTimeout(timer);
-      document.removeEventListener("click", onClick, true);
-    };
+    const timer = setTimeout(() => advanceRef.current(), delayMs);
+    return () => clearTimeout(timer);
   }, [active, delayMs]);
-}
-
-/** Shown while a correct answer is about to move on by itself; being a
- *  real button it also works with a keyboard or screen reader. */
-export function AutoNextFooter({ onNext }: { onNext: () => void }) {
-  return (
-    <StickyFooter scrollIntoView>
-      <button
-        type="button"
-        onClick={onNext}
-        className="min-h-11 w-full rounded-full text-sm font-bold text-[var(--dim)]"
-      >
-        點一下畫面，直接下一題
-      </button>
-    </StickyFooter>
-  );
 }
 
 // ---------------- sound effects ----------------
@@ -1806,7 +1762,7 @@ export function LevelPlayer({
       </div>
 
       {isBoss && (
-        <div className="relative mt-4 rounded-3xl bg-[var(--ink)] p-4 text-center text-[var(--on-ink)]">
+        <div className="relative mt-4 rounded-3xl bg-[var(--hero)] p-4 text-center text-white">
           <span className="anim-float inline-block text-6xl" aria-hidden>
             {level.emoji}
           </span>
@@ -1954,7 +1910,7 @@ export function LevelPlayer({
         )}
       </div>
 
-      {selected != null && (
+      {selected != null && wrongPicks.size > 0 && (
         <>
         <div
           className="anim-pop mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
@@ -1964,11 +1920,7 @@ export function LevelPlayer({
             <MascotSay mood="cheer" size={46} text={cheerLine(index)} />
           </div>
           <p className="text-lg font-black">
-            {wrongPicks.size === 0
-              ? combo >= 3
-                ? `🔥 ${combo} 連對，太強了！`
-                : "✅ 答對了！"
-              : "✅ 對了！記住它就好。"}
+            ✅ 對了！記住它就好。
           </p>
           <p className="mt-1 text-sm font-semibold">
             <span className="font-en font-bold">{question.word.en}</span> ={" "}
@@ -1981,19 +1933,15 @@ export function LevelPlayer({
             <SpeakButtons text={question.word.example} small />
           </div>
         </div>
-        {wrongPicks.size > 0 ? (
-          <StickyFooter scrollIntoView>
-            <button
-              type="button"
-              onClick={continueNext}
-              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-            >
-              {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
-            </button>
-          </StickyFooter>
-        ) : (
-          <AutoNextFooter onNext={continueNext} />
-        )}
+        <StickyFooter scrollIntoView>
+          <button
+            type="button"
+            onClick={continueNext}
+            className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+          >
+            {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
+          </button>
+        </StickyFooter>
         </>
       )}
     </div>
@@ -3143,12 +3091,14 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setShadowDone(false);
   }
 
-  // The pick leads into speaking practice (or quiet sentence rebuilding),
-  // so the continue button stays as the skip path; passing the speaking
-  // check or finishing the rebuild moves on by itself.
+  // Right on the first try: straight to the next question. After a wrong
+  // pick the player repeats the sentence; passing that moves on too.
   useAutoAdvance(
-    phase === "play" && selected != null && (speakingPassed || shadowDone),
+    phase === "play" &&
+      selected != null &&
+      (wrongPicks.size === 0 || speakingPassed || shadowDone),
     continueNext,
+    speakingPassed ? AUTO_NEXT_SPOKEN_MS : undefined,
   );
 
   if (phase === "learn") {
@@ -3285,7 +3235,7 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
         </div>
       </div>
 
-      {selected != null && (
+      {selected != null && wrongPicks.size > 0 && (
         <>
           {quiet ? (
             <div className="mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]">
@@ -3311,11 +3261,7 @@ export function ListenStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
               <MascotSay mood="cheer" size={46} text={cheerLine(index)} />
             </div>
             <p className="text-lg font-black">
-              {wrongPicks.size === 0
-                ? quiet
-                  ? "✅ 看懂了！"
-                  : "✅ 聽對了！"
-                : "✅ 對了！記住它就好。"}
+              ✅ 對了！記住它就好。
             </p>
             <p className="font-en mt-1 text-lg font-bold">{question.phrase.en}</p>
             <p className="text-sm font-semibold opacity-85">{question.phrase.zh}</p>
@@ -3612,12 +3558,14 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
     setSpeakingPassed(false);
   }
 
-  // The pick leads into speaking practice and a save-to-wordbook button,
-  // so the continue button stays as the skip path; passing the speaking
-  // check moves on by itself.
+  // Right on the first try: straight to the next question. After a wrong
+  // pick the player repeats the phrase; passing that moves on too.
   useAutoAdvance(
-    phase === "quiz" && selected != null && speakingPassed,
+    phase === "quiz" &&
+      selected != null &&
+      (wrongPicks.size === 0 || speakingPassed),
     continueNext,
+    speakingPassed ? AUTO_NEXT_SPOKEN_MS : undefined,
   );
 
   if (phase === "learn") {
@@ -3715,7 +3663,7 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
           })}
         </div>
       </div>
-      {selected != null && (
+      {selected != null && wrongPicks.size > 0 && (
         <>
           <SpeakingPractice
             key={`${index}-${question.phrase.en}`}
@@ -3730,7 +3678,7 @@ export function TravelStage({ stage, onExit, nextLabel, onNext, nextLockedByStar
             <div className="mb-2">
               <MascotSay mood="cheer" size={46} text={cheerLine(index)} />
             </div>
-            <p className="text-lg font-black">{wrongPicks.size === 0 ? "✅ 答對了！" : "✅ 對了！記住它就好。"}</p>
+            <p className="text-lg font-black">✅ 對了！記住它就好。</p>
             <p className="mt-1 text-sm font-semibold">
               <span className="font-en font-bold">{question.phrase.en}</span> = {question.phrase.zh}
             </p>
@@ -4427,6 +4375,8 @@ export function BuildSentence({
     );
     return snap &&
       snap.words?.join(" ") === words.join(" ") &&
+      // Already solved: start over instead of passing without playing.
+      snap.picked.map((i) => words[i]).join(" ") !== answer &&
       snap.picked.every((i) => i >= 0 && i < words.length)
       ? snap.picked
       : [];
@@ -4451,6 +4401,7 @@ export function BuildSentence({
     width: number;
     height: number;
     moved: boolean;
+    domOrder: number[];
   } | null>(null);
   const [drag, setDrag] = useState<{
     wordIdx: number;
@@ -4460,6 +4411,7 @@ export function BuildSentence({
     grabDY: number;
     width: number;
     height: number;
+    domOrder: number[];
   } | null>(null);
   const suppressClickRef = useRef(0);
 
@@ -4497,7 +4449,8 @@ export function BuildSentence({
     e: ReactPointerEvent<HTMLButtonElement>,
     idx: number,
   ) {
-    if (disabled || dragRef.current) return;
+    // A new primary touch always wins, so a drag can never stay stuck.
+    if (disabled || (dragRef.current && !e.isPrimary)) return;
     const rect = e.currentTarget.getBoundingClientRect();
     dragRef.current = {
       pointerId: e.pointerId,
@@ -4509,15 +4462,11 @@ export function BuildSentence({
       width: rect.width,
       height: rect.height,
       moved: false,
+      domOrder: picked,
     };
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
   }
 
-  function onChipPointerMove(e: ReactPointerEvent<HTMLButtonElement>) {
+  function moveDrag(e: PointerEvent) {
     const d = dragRef.current;
     if (!d || e.pointerId !== d.pointerId) return;
     if (!d.moved) {
@@ -4525,8 +4474,6 @@ export function BuildSentence({
       d.moved = true;
       buzz(15);
     }
-    // Dragging must never scroll the page or trigger pull-to-refresh.
-    e.preventDefault();
     setDrag({
       wordIdx: d.wordIdx,
       x: e.clientX,
@@ -4535,13 +4482,14 @@ export function BuildSentence({
       grabDY: d.grabDY,
       width: d.width,
       height: d.height,
+      domOrder: d.domOrder,
     });
     reorderTo(d.wordIdx, e.clientX, e.clientY);
   }
 
-  function onChipPointerEnd(e: ReactPointerEvent<HTMLButtonElement>) {
+  function endDrag() {
     const d = dragRef.current;
-    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d) return;
     if (d.moved) {
       // It was a drag, not a tap: keep the new order, swallow the click.
       suppressClickRef.current = Date.now();
@@ -4550,6 +4498,49 @@ export function BuildSentence({
     dragRef.current = null;
     setDrag(null);
   }
+
+  // Listen on the window, not the block: the release must arrive wherever
+  // the finger is. Leaving the app mid-drag also counts as letting go.
+  const moveDragRef = useRef(moveDrag);
+  moveDragRef.current = moveDrag;
+  const endDragRef = useRef(endDrag);
+  endDragRef.current = endDrag;
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => moveDragRef.current(e);
+    const onEnd = (e: PointerEvent) => {
+      if (e.pointerId === dragRef.current?.pointerId) endDragRef.current();
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) endDragRef.current();
+    };
+    const onLeave = () => endDragRef.current();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd, true);
+    window.addEventListener("pointercancel", onEnd, true);
+    window.addEventListener("touchend", onTouchEnd, true);
+    window.addEventListener("touchcancel", onTouchEnd, true);
+    window.addEventListener("blur", onLeave);
+    document.addEventListener("visibilitychange", onLeave);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd, true);
+      window.removeEventListener("pointercancel", onEnd, true);
+      window.removeEventListener("touchend", onTouchEnd, true);
+      window.removeEventListener("touchcancel", onTouchEnd, true);
+      window.removeEventListener("blur", onLeave);
+      document.removeEventListener("visibilitychange", onLeave);
+    };
+  }, []);
+
+  // While dragging, blocks keep their place in the DOM and only move
+  // visually (CSS order): phones stop sending touch events, including the
+  // release, once the touched element is moved in the DOM.
+  const domOrder = drag
+    ? [
+        ...drag.domOrder.filter((i) => picked.includes(i)),
+        ...picked.filter((i) => !drag.domOrder.includes(i)),
+      ]
+    : picked;
 
   function moveByKeyboard(pos: number, delta: number) {
     const target = pos + delta;
@@ -4561,16 +4552,23 @@ export function BuildSentence({
     setPicked(next);
   }
 
+  // Right order: done, no need to press 檢查. That button is only for
+  // checking an order the player is unsure about. Waits for the drop.
+  const solvedRef = useRef(false);
+  const solved = complete && !drag && !disabled && built === answer;
+  useEffect(() => {
+    if (!solved || solvedRef.current) return;
+    solvedRef.current = true;
+    if (persistKey) clearSnapshot(persistKey);
+    onCorrect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solved]);
+
   function check() {
-    if (!complete || disabled) return;
-    if (built === answer) {
-      if (persistKey) clearSnapshot(persistKey);
-      onCorrect();
-    } else {
-      setShake(true);
-      onWrong();
-      setTimeout(() => setShake(false), 500);
-    }
+    if (!complete || disabled || built === answer) return;
+    setShake(true);
+    onWrong();
+    setTimeout(() => setShake(false), 500);
   }
 
   return (
@@ -4587,7 +4585,9 @@ export function BuildSentence({
             點下面的字塊，拼出英文句子
           </span>
         )}
-        {picked.map((idx, pos) => (
+        {domOrder.map((idx) => {
+          const pos = picked.indexOf(idx);
+          return (
           <button
             key={idx}
             ref={(el) => {
@@ -4598,9 +4598,6 @@ export function BuildSentence({
             disabled={disabled}
             aria-label={`${words[idx]}：拖著可以移動順序，點一下移回下方`}
             onPointerDown={(e) => onChipPointerDown(e, idx)}
-            onPointerMove={onChipPointerMove}
-            onPointerUp={onChipPointerEnd}
-            onPointerCancel={onChipPointerEnd}
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
               if (e.key === "ArrowLeft") {
@@ -4620,11 +4617,16 @@ export function BuildSentence({
                 ? "border-2 border-dashed border-[var(--blue)] bg-[var(--surface-alt)] text-transparent shadow-none"
                 : "bg-[var(--blue)] text-white"
             }`}
-            style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
+            style={{
+              order: pos,
+              WebkitUserSelect: "none",
+              WebkitTouchCallout: "none",
+            }}
           >
             {words[idx]}
           </button>
-        ))}
+          );
+        })}
       </div>
       {picked.length > 1 && (
         <p className="mt-1.5 text-xs font-semibold text-[var(--dim)]">
@@ -4701,7 +4703,6 @@ const ALSO_CORRECT: Record<string, string[]> = {
 
 export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedByStars = false }: StagePlayerProps) {
   const game = useGame();
-  const [quiet] = useQuietMode();
   const tier = game.data?.placementTier ?? 1;
   const items =
     stage.sentenceItems ?? SENTENCE_SETS[stage.sentenceSetId ?? ""] ?? [];
@@ -5044,19 +5045,14 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
     setSpeakingPassed(false);
   }
 
-  // Quiet mode has no speaking step, so a first-try correct pick moves
-  // straight on; otherwise passing the speaking check does. Build-a-
-  // sentence questions and wrong-first picks keep the continue button.
-  const autoAfterPick =
-    phase === "play" &&
-    selected != null &&
-    wrongPicks.size === 0 &&
-    quiet &&
-    question?.kind !== "build";
+  // Right on the first try: straight to the next question. After a wrong
+  // pick the player repeats the sentence; passing that moves on too.
   useAutoAdvance(
-    autoAfterPick ||
-      (phase === "play" && selected != null && speakingPassed),
+    phase === "play" &&
+      selected != null &&
+      (wrongPicks.size === 0 || speakingPassed),
     continueNext,
+    speakingPassed ? AUTO_NEXT_SPOKEN_MS : undefined,
   );
 
   if (phase === "learn") {
@@ -5220,16 +5216,14 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
         )}
       </div>
 
-      {selected != null && (
+      {selected != null && wrongPicks.size > 0 && (
         <>
-          {!autoAfterPick && (
-            <SpeakingPractice
-              key={`${index}-${question.item.en}`}
-              target={question.item.en}
-              onPass={() => setSpeakingPassed(true)}
-              onRetry={() => setSpeakingPassed(false)}
-            />
-          )}
+          <SpeakingPractice
+            key={`${index}-${question.item.en}`}
+            target={question.item.en}
+            onPass={() => setSpeakingPassed(true)}
+            onRetry={() => setSpeakingPassed(false)}
+          />
           <div
             className="anim-pop mt-5 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
             role="status"
@@ -5238,7 +5232,7 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
               <MascotSay mood="cheer" size={46} text={cheerLine(index)} />
             </div>
             <p className="text-lg font-black">
-              {wrongPicks.size === 0 ? "✅ 答對了！" : "✅ 對了！記住整句就好。"}
+              ✅ 對了！記住整句就好。
             </p>
             <p className="font-en mt-1 text-lg font-bold">{question.item.en}</p>
             <p className="text-sm font-semibold opacity-85">
@@ -5249,19 +5243,15 @@ export function SentenceStage({ stage, onExit, nextLabel, onNext, nextLockedBySt
               <SpeakButtons text={question.item.en} small />
             </div>
           </div>
-          {!autoAfterPick ? (
-            <StickyFooter scrollIntoView>
-              <button
-                type="button"
-                onClick={continueNext}
-                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-              >
-                {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
-              </button>
-            </StickyFooter>
-          ) : (
-            <AutoNextFooter onNext={continueNext} />
-          )}
+          <StickyFooter scrollIntoView>
+            <button
+              type="button"
+              onClick={continueNext}
+              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+            >
+              {index + 1 >= allQuestions.length ? "完成關卡 🎁" : "繼續 →"}
+            </button>
+          </StickyFooter>
         </>
       )}
     </div>
@@ -5323,8 +5313,20 @@ export function LearnCards({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, card?.en]);
 
-  if (!card) return null;
   const last = index + 1 >= cards.length;
+  function advanceCard() {
+    if (!card) return;
+    playSound("click");
+    onCardSeen?.(card);
+    // Taught single words join the word book / vocabulary total.
+    recordLearnedWord(card.en, card.zh, card.exampleEn ?? "");
+    if (last) done();
+    else setIndex((i) => i + 1);
+  }
+  // Said it right: next card by itself. Practising again cancels that.
+  useAutoAdvance(spokenPassed, advanceCard, AUTO_NEXT_SPOKEN_MS);
+
+  if (!card) return null;
 
   return (
     <div className="px-4 pb-16 pt-3">
@@ -5399,20 +5401,14 @@ export function LearnCards({
           key={`${index}-${card.en}`}
           target={card.en}
           onPass={() => setSpokenPassed(true)}
+          onRetry={() => setSpokenPassed(false)}
         />
       </div>
 
       <StickyFooter>
       <button
         type="button"
-        onClick={() => {
-          playSound("click");
-          onCardSeen?.(card);
-          // Taught single words join the word book / vocabulary total.
-          recordLearnedWord(card.en, card.zh, card.exampleEn ?? "");
-          if (last) done();
-          else setIndex((i) => i + 1);
-        }}
+        onClick={advanceCard}
         className="btn-game mx-auto block w-full max-w-md rounded-full bg-[var(--green)] py-4 text-lg font-black text-white"
       >
         {spokenPassed

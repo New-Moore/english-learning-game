@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Flame, Search, Trash2 } from "lucide-react";
 import { api, type ApiResponse } from "./api";
@@ -10,8 +10,6 @@ import {
   playSound,
   recordMistake,
   showReward,
-  AUTO_NEXT_SHORT_MS,
-  AutoNextFooter,
   useAutoAdvance,
 } from "./game";
 import { SpeakButtons, useQuietMode } from "./speech";
@@ -288,7 +286,6 @@ function MistakePractice({
   useAutoAdvance(
     picked != null && wrongPicks.length === 0,
     () => onDone(true),
-    item.detailZh ? undefined : AUTO_NEXT_SHORT_MS,
   );
 
   return (
@@ -387,7 +384,7 @@ function MistakePractice({
           </p>
         )}
       </div>
-      {picked != null && (
+      {picked != null && wrongPicks.length > 0 && (
         <>
           <div
             className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]"
@@ -402,19 +399,15 @@ function MistakePractice({
               <p className="mt-2 text-sm leading-relaxed">✅ {item.detailZh}</p>
             )}
           </div>
-          {wrongPicks.length > 0 ? (
-            <StickyFooter scrollIntoView>
-              <button
-                type="button"
-                onClick={() => onDone(wrongPicks.length === 0)}
-                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-              >
-                回錯題集 →
-              </button>
-            </StickyFooter>
-          ) : (
-            <AutoNextFooter onNext={() => onDone(true)} />
-          )}
+          <StickyFooter scrollIntoView>
+            <button
+              type="button"
+              onClick={() => onDone(false)}
+              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+            >
+              回錯題集 →
+            </button>
+          </StickyFooter>
         </>
       )}
     </div>
@@ -457,7 +450,7 @@ export function WordBookPage({
     <div className="px-4 pb-16 pt-2">
       <BackBar title="📖 單詞練習本" onExit={onExit} />
       <section
-        className="mt-4 rounded-3xl bg-[var(--ink)] p-5 text-[var(--on-ink)]"
+        className="mt-4 rounded-3xl bg-[var(--hero)] p-5 text-white"
         aria-label="詞彙累計量"
       >
         <p className="text-xs font-bold uppercase tracking-widest opacity-70">
@@ -852,7 +845,6 @@ function MeaningGame({
   useAutoAdvance(
     picked != null && wrongPicks.length === 0 && !done,
     next,
-    questions[index]?.word.exampleEn ? undefined : AUTO_NEXT_SHORT_MS,
   );
 
   if (done) {
@@ -932,7 +924,7 @@ function MeaningGame({
           </p>
         )}
       </div>
-      {picked != null && (
+      {picked != null && wrongPicks.length > 0 && (
         <>
           <div className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]" role="status">
             <MascotSay mood="cheer" size={46} text="答對了！🎉" />
@@ -945,19 +937,15 @@ function MeaningGame({
               </>
             )}
           </div>
-          {wrongPicks.length > 0 ? (
-            <StickyFooter scrollIntoView>
-              <button
-                type="button"
-                onClick={next}
-                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-              >
-                {index + 1 >= questions.length ? "看結果 🎁" : "繼續 →"}
-              </button>
-            </StickyFooter>
-          ) : (
-            <AutoNextFooter onNext={next} />
-          )}
+          <StickyFooter scrollIntoView>
+            <button
+              type="button"
+              onClick={next}
+              className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
+            >
+              {index + 1 >= questions.length ? "看結果 🎁" : "繼續 →"}
+            </button>
+          </StickyFooter>
         </>
       )}
     </section>
@@ -1111,30 +1099,35 @@ function SpellingGame({
   );
   const built = picked.map((i) => letters.find((l) => l.i === i)?.ch ?? "").join("");
 
+  // Spelled right: solved at once, no need to press 檢查.
+  const spelled =
+    question != null && !solved && built === question.word.toLowerCase();
+  useEffect(() => {
+    if (!spelled) return;
+    setSolved(true);
+    if (wrongCount === 0) setScore((s) => s + 1);
+    playSound("correct");
+    buzz(25);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spelled]);
+
   function check() {
-    if (!question || solved) return;
-    if (built === question.word.toLowerCase()) {
-      setSolved(true);
-      if (wrongCount === 0) setScore((s) => s + 1);
-      playSound("correct");
-      buzz(25);
-    } else {
-      if (wrongCount === 0) {
-        recordMistake({
-          dedupeKey: `wordgame:${question.word.toLowerCase()}:spelling`,
-          stageId: "wordgame",
-          kind: "spelling",
-          prompt: `「${question.meaningZh}」的英文怎麼拼？`,
-          correctAnswer: question.word,
-          wrongAnswer: built,
-          detailZh: `${question.word} = ${question.meaningZh}${question.exampleEn ? `。${question.exampleEn}` : ""}`,
-          options: [],
-        });
-      }
-      setWrongCount((c) => c + 1);
-      playSound("wrong");
-      buzz(40);
+    if (!question || solved || spelled) return;
+    if (wrongCount === 0) {
+      recordMistake({
+        dedupeKey: `wordgame:${question.word.toLowerCase()}:spelling`,
+        stageId: "wordgame",
+        kind: "spelling",
+        prompt: `「${question.meaningZh}」的英文怎麼拼？`,
+        correctAnswer: question.word,
+        wrongAnswer: built,
+        detailZh: `${question.word} = ${question.meaningZh}${question.exampleEn ? `。${question.exampleEn}` : ""}`,
+        options: [],
+      });
     }
+    setWrongCount((c) => c + 1);
+    playSound("wrong");
+    buzz(40);
   }
 
   function next() {
@@ -1149,6 +1142,7 @@ function SpellingGame({
     setWrongCount(0);
     setSolved(false);
   }
+  useAutoAdvance(solved && !done, next);
 
   if (done || questions.length === 0) {
     return (
@@ -1261,20 +1255,9 @@ function SpellingGame({
           </div>
           </StickyFooter>
         ) : (
-          <>
-            <div className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]" role="status">
-              <MascotSay mood="cheer" size={46} text={`拼對了！${question.word} 🎉`} />
-            </div>
-            <StickyFooter scrollIntoView>
-              <button
-                type="button"
-                onClick={next}
-                className="btn-game w-full rounded-full bg-[var(--green)] py-3.5 text-lg font-black text-white"
-              >
-                {index + 1 >= questions.length ? "看結果 🎁" : "下一個 →"}
-              </button>
-            </StickyFooter>
-          </>
+          <div className="anim-pop mt-4 rounded-3xl bg-[#d7ffb8] p-4 text-[#2b5c00]" role="status">
+            <MascotSay mood="cheer" size={46} text={`拼對了！${question.word} 🎉`} />
+          </div>
         )}
       </div>
     </section>
